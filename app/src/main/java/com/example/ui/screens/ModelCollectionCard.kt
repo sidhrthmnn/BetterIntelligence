@@ -46,6 +46,7 @@ internal fun ModelCollectionCard(
 ) {
     var menu by remember { mutableStateOf(false) }
     val tasks = TaskModels.capabilities(model)
+    val biMeta = ModelLibrary.metadata(model)
     val required = ModelPresentation.estimatedRam(model, contextSize, filter)
     val compatibility = ModelPresentation.memoryLabel(required, profile, loaded && filter in setOf("All", "Text"))
     ScreenCard(Modifier.testTag("model_card_${model.id}")) {
@@ -55,7 +56,9 @@ internal fun ModelCollectionCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(model.name.substringBefore(" · "), style = MaterialTheme.typography.titleMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${model.filename.substringAfterLast('.').uppercase()} · ${ModelPresentation.size(model.fileSizeMb)}",
+                Text(
+                    if (biMeta != null) "${biMeta.developer} · v${biMeta.version} · ${model.parameterCount} · ${model.quantization} · ${biMeta.releaseStatus}"
+                    else "${model.filename.substringAfterLast('.').uppercase()} · ${ModelPresentation.size(model.fileSizeMb)}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box {
@@ -74,12 +77,19 @@ internal fun ModelCollectionCard(
         } else {
             val labels = tasks.map(ModelPresentation::label).distinct()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (ModelLibrary.isPrimaryModel(model)) ModelChip("Primary model", highlight = true)
                 if (model.isInstalled) {
                     ModelChip(when { loading -> "Loading…"; loaded -> "In memory"; else -> "Downloaded" },
                         highlight = loaded, modifier = Modifier.testTag("model_status_${model.id}"))
                     if (defaultText) ModelChip("Text default")
                     if (textFallback) ModelChip("Text fallback")
                 } else labels.forEach { ModelChip(it, highlight = it != "Text") }
+            }
+            if (biMeta != null) {
+                Text("Capabilities: ${model.capabilities}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (biMeta.benchmarkSummary.isNotBlank()) Text("Benchmarks: ${biMeta.benchmarkSummary}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (assignments.isNotEmpty() && model.isInstalled) {
                 val names = assignments.take(2).joinToString(" · ") { assignment ->

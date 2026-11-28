@@ -22,6 +22,7 @@ object AutomaticModelSelector {
         val compatible = candidates(models, profile)
         // Installed useful models first: reuse them instead of downloading rivals for a speculative score.
         val primary = compatible.sortedWith(compareByDescending<ModelEntity> { it.isInstalled }
+            .thenByDescending { ModelLibrary.isPrimaryModel(it) }
             .thenBy { when (ModelLibrary.category(it)) { "BALANCED" -> 0; "ADVANCED" -> 1; "FAST" -> 2; else -> 3 } }
             .thenByDescending { billions(it) }).firstOrNull()
         val secondary = compatible.filter { it.id != primary?.id && it.fileSizeMb < (primary?.fileSizeMb ?: Long.MAX_VALUE) &&

@@ -209,6 +209,7 @@ class AiBrainContentProvider : ContentProvider() {
         val access = LocalAiAccess(requireNotNull(context), repo)
         access.callerPackage()
         if (method == "status") return access.status()
+        if (method == "capabilities") return access.capabilities()
         if (method == "prepare_polish") return access.prepareModel()
         if (method == "polish") return access.polish(arg ?: extras?.getString("text"))
         return try { legacyCall(method, arg, extras) }

@@ -1,0 +1,57 @@
+# BI One 1.0 Foundation Configuration
+model:
+  name: "BI One"
+  version: "1.0"
+  developer: "Have an Idea"
+  release_status: "EXPERIMENTAL"
+  license: "apache-2.0"
+
+primary_foundation:
+  repo_id: "Qwen/Qwen3.5-4B"
+  revision: "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+  architecture_hf: "Qwen3_5ForConditionalGeneration"
+  architecture_gguf: "qwen35"
+  license: "apache-2.0"
+  gated: false
+  total_parameters: 4659865088
+  parameter_label: "4B"
+  modalities:
+    - "text"
+    - "image"
+    - "video"
+  native_context_length: 262144
+  recommended_mobile_context_range: [2048, 32768]
+  kv_bytes_per_token_f16: 32768
+  vocab_size: 248320
+  thinking_supported: true
+  vision_encoder:
+    layers: 24
+    hidden_size: 1024
+    out_hidden_size: 2560
+    patch_size: 16
+  compatibility:
+    llama_cpp_min_version: "0.8.0"
+    llama_cpp_verified_in_bi: true
+    litert_lm_note: "Upstream litert-community/Qwen3.5-4B reports Qualcomm GPU reboot on LiteRT-LM 0.18; prioritize llama.cpp GGUF and verify LiteRT-LM separately before enabling."
+
+runner_up_benchmark_baseline:
+  repo_id: "google/gemma-4-E4B-it"
+  revision: "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
+  architecture_hf: "Gemma4ForConditionalGeneration"
+  architecture_gguf: "gemma4"
+  license: "apache-2.0"
+  gated: false
+  total_parameters: 7996156490
+  effective_parameters: "4.5B"
+  kv_bytes_per_token_f16: 172032
+  native_context_length: 131072
+  modalities:
+    - "text"
+    - "image"
+    - "audio"
+
+experimental_separate_track:
+  repo_id: "microsoft/bitnet-b1.58-2B-4T"
+  revision: "04c3b9ad93616c1b3a90bf6e54b1f097f1d9637c"
+  license: "mit"
+  notes: "Investigated separately as ternary 1.58-bit architecture; does not block BI One 1.0 primary release."

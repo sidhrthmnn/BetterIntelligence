@@ -90,6 +90,7 @@ class LlamaCppEngine(
             contextSize = config.contextSize,
             history = config.history,
             autoContinue = config.autoContinue,
+            enableThinking = config.enableThinking,
             accelerationMode = "Managed by Better Intelligence"
         )
 
@@ -138,6 +139,7 @@ class LlamaCppEngine(
             contextSize = config.contextSize,
             history = config.history,
             autoContinue = config.autoContinue,
+            enableThinking = config.enableThinking,
             accelerationMode = "Managed by Better Intelligence"
         )
 

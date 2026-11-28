@@ -1,0 +1,30 @@
+{
+  "repo": "sidhrth/BI-1",
+  "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+  "repo_url": "https://huggingface.co/sidhrth/BI-1",
+  "uploaded_by": "sidhrth",
+  "verified_remote_files": 16,
+  "commit_urls": {
+    "metadata_and_adapter": "https://huggingface.co/sidhrth/BI-1/commit/6b278c06b7662ebe2ced5c2a081e7ae5e4a8dd71",
+    "mmproj-BI-One-1.0-F16.gguf": "https://huggingface.co/sidhrth/BI-1/commit/4714e240a8ec3dbfb0262ea8b3d62ba95b921f87",
+    "BI-One-1.0-Q4_K_M.gguf": "https://huggingface.co/sidhrth/BI-1/commit/17afff1a636a9bbf7bf57eeca5d78d4d87692149"
+  },
+  "artifacts": [
+    {
+      "filename": "BI-One-1.0-Q4_K_M.gguf",
+      "bytes": 2708804416,
+      "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+      "repo": "sidhrth/BI-1",
+      "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+      "url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/BI-One-1.0-Q4_K_M.gguf"
+    },
+    {
+      "filename": "mmproj-BI-One-1.0-F16.gguf",
+      "bytes": 672422944,
+      "sha256": "ea92ab94b48fe7c9d43080ef16d33b6a29f07e8db78acbd4f891ca80b5fdbf25",
+      "repo": "sidhrth/BI-1",
+      "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+      "url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/mmproj-BI-One-1.0-F16.gguf"
+    }
+  ]
+}

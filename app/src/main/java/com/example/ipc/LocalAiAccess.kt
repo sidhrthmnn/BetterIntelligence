@@ -8,12 +8,45 @@ import android.os.SystemClock
 import com.example.data.AiCoreRepository
 import com.example.data.IpcLogEntity
 import com.example.engine.GenerationParams
+import com.example.engine.LocalEmbeddingRanker
+import com.example.engine.ModelLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
 /** The same identity, readiness and polish contract for Binder and ContentResolver clients. */
 class LocalAiAccess(private val context: Context, private val repository: AiCoreRepository) {
     fun callerPackage(): String = LocalAiCaller.packageForUid(context)
+
+    fun capabilities(): Bundle {
+        val loaded = repository.engine.isReady()
+        val activeMeta = repository.engine.activeMetadata.value
+        val arch = activeMeta?.architecture.orEmpty()
+        val catalogModel = if (loaded) ModelLibrary.inferenceModel(context, repository.engine.activeModelName) else null
+        val biMeta = catalogModel?.let { ModelLibrary.metadata(it) }
+        val thinkingCapable = loaded && (arch in setOf("qwen3", "qwen35", "gemma4", "smollm3", "lfm3") || biMeta?.reasoningProfiles?.contains("DEEP") == true)
+        val toolCapable = loaded && (arch in setOf("qwen3", "qwen35", "gemma4") || biMeta != null)
+        val hasEmbeddings = LocalEmbeddingRanker(context).available()
+        val caps = arrayListOf("chat", "summarization", "polish", "structured_json", "classification", "intent_routing", "evidence_reasoning")
+        if (thinkingCapable) caps += "thinking"
+        if (toolCapable) caps += "tool_calling"
+        if (hasEmbeddings) caps += "embeddings"
+        val profiles = ArrayList(if (thinkingCapable) listOf("FAST", "BALANCED", "DEEP") else listOf("FAST", "BALANCED"))
+        return Bundle().apply {
+            putString("active_model", if (loaded) repository.engine.activeModelName else "")
+            putString("active_model_developer", biMeta?.developer ?: "")
+            putString("active_model_version", biMeta?.version ?: "")
+            putString("active_model_architecture", arch)
+            putString("active_model_release_status", biMeta?.releaseStatus ?: if (loaded) "CATALOG" else "NONE")
+            putStringArrayList("supported_capabilities", caps)
+            putStringArrayList("supported_reasoning_profiles", profiles)
+            putBoolean("supports_polish", true)
+            putBoolean("supports_vision", false)
+            putBoolean("supports_audio", false)
+            putBoolean("supports_image_generation", false)
+            putBoolean("supports_tool_calling", toolCapable)
+            putBoolean("supports_embeddings", hasEmbeddings)
+        }
+    }
 
     fun status(): Bundle {
         val caller = callerPackage()
@@ -29,7 +62,7 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
             repository.engine.isReady() -> "READY"
             else -> "MODEL_REQUIRED"
         }
-        return Bundle().apply {
+        return capabilities().apply {
             putInt("api_version", 2)
             putString("intelligence_engine", com.example.rustcore.RustIntelligence.mode.name)
             putBoolean("supports_polish", true)

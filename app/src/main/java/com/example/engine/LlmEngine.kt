@@ -16,7 +16,8 @@ data class GenerationConfig(
     val stopSequences: List<String> = listOf("</s>", "<|im_end|>", "<|eot_id|>", "[/INST]"),
     val contextSize: Int = 4096,
     val history: List<ChatTurn> = emptyList(),
-    val autoContinue: Boolean = false
+    val autoContinue: Boolean = false,
+    val enableThinking: Boolean = false
 )
 
 data class ChatTurn(val role: String, val content: String) {

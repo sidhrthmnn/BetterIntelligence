@@ -1,0 +1,235 @@
+{
+  "project": "BI One 1.0",
+  "developer": "Have an Idea",
+  "updated_at": "2026-11-28T23:58:30Z",
+  "phase": "BI One 1.0 Trained, Verified, Published (sidhrth/BI-1), Integrated as Primary Model on Better Intelligence 3.0.1, and Unit-Verified (409/410 Passed, 1 Skipped)",
+  "foundation": {
+    "repo_id": "Qwen/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+    "license": "apache-2.0",
+    "runner_up_colab_baseline": {
+      "repo_id": "google/gemma-4-E4B-it",
+      "revision": "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c",
+      "license": "apache-2.0"
+    }
+  },
+  "compute_allowance": {
+    "provisional_units": 200,
+    "starting_balance": 209.90,
+    "used_units": 51.95,
+    "remaining_units": 157.95,
+    "active_sessions": 0,
+    "gpu_used": "NVIDIA A100-SXM4-40GB (8.16 CU/hr; L4 returned HTTP 503)"
+  },
+  "tooling": {
+    "google_colab_cli_version": "0.8.0",
+    "google_colab_cli_installed": true,
+    "colab_authenticated": true,
+    "huggingface_authenticated": true,
+    "cargo_installed": false,
+    "windows_sdk_installed": false,
+    "llama_cpp_export_tag": "v0.8.0 (8642541b255bfb5dc39cd351a178be09013a55d6)"
+  },
+  "bid_dataset_v1": {
+    "storage_root": "D:\\BI-Antigravity\\bi-one-data\\bid_v1",
+    "raw_candidates": 37430,
+    "accepted_after_qa_dedup": 31546,
+    "rejected_count": 5884,
+    "final_pool_count": 28150,
+    "splits": {
+      "train": 25000,
+      "val": 1575,
+      "test": 1575,
+      "train_redistributable": 21619,
+      "group_leakage_count": 0,
+      "bad_prompts_count": 0
+    },
+    "categories_9_of_9_exact": {
+      "advanced_reasoning": { "train": 5000, "val": 300, "test": 300 },
+      "general_intelligence": { "train": 4000, "val": 250, "test": 250 },
+      "programming": { "train": 3000, "val": 200, "test": 200 },
+      "mathematics_science": { "train": 3000, "val": 200, "test": 200 },
+      "function_tool_calling": { "train": 2500, "val": 150, "test": 150 },
+      "bi_application_tasks": { "train": 2500, "val": 150, "test": 150 },
+      "multilingual_intelligence": { "train": 1500, "val": 100, "test": 100 },
+      "visual_reasoning": { "train": 1500, "val": 100, "test": 100 },
+      "reliability_uncertainty": { "train": 2000, "val": 125, "test": 125 }
+    },
+    "train_total_tokens_qwen35": 15487080,
+    "indic_languages_in_pool": {
+      "ml": 470,
+      "ml-en": 141,
+      "ta": 457,
+      "hi": 463,
+      "en-in": 184,
+      "multilingual": 20
+    },
+    "colab_artifacts": {
+      "imatrix_calibration_path": "D:\\BI-Antigravity\\bi-one-data\\bid_v1\\splits\\imatrix_calibration.txt",
+      "imatrix_calibration_bytes": 133733,
+      "imatrix_calibration_sha256": "c6d34818a8ed04cdadc22bef2657d28e7ab872fd8cf0c6ad0cc8ed600b236ab9",
+      "drive_upload_bundle_path": "D:\\BI-Antigravity\\bi-one-data\\bid_v1_drive_upload.tar.gz",
+      "drive_upload_bundle_bytes": 97866734,
+      "drive_upload_bundle_sha256": "0b9f188b535d1cfd727eba6476d1058f6dca8dd7a62dcd2fb48095dd090fd2c0",
+      "packaged_images_count": 2350
+    }
+  },
+  "verifications": {
+    "python_and_notebooks": {
+      "py_files_compiled": 22,
+      "notebooks_validated": 5,
+      "posix_image_fallback_verified": true,
+      "chat_template_combos_checked": 15,
+      "chat_template_errors": 0,
+      "double_think_tags": 0
+    },
+    "android_unit_tests": {
+      "command": ".\\gradlew.bat :app:testDebugUnitTest -x buildRustCore --console=plain --rerun-tasks",
+      "note": "Cargo is not installed locally; prebuilt libbi_intelligence.so used with -x buildRustCore.",
+      "test_files": 54,
+      "total": 410,
+      "passed": 409,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 1,
+      "skipped_suite": "LiveWebReliabilityBenchmarkTest.repeatedPreviousAndRevisedPublicCorpus"
+    },
+    "android_ndk_jni_build": {
+      "gguf_jni_arm64_compile": "passed (NDK 28.0.12433566 clang++ --target=aarch64-none-linux-android24)",
+      "exported_symbols_verified": [
+        "Java_com_example_engine_NativeGguf_countTokens",
+        "Java_com_example_engine_NativeGguf_embedText",
+        "Java_com_example_engine_NativeGguf_generateWithThinking",
+        "Java_com_example_engine_NativeGguf_prepare",
+        "Java_com_example_engine_NativeGguf_rankPassages",
+        "Java_com_example_engine_NativeGguf_release",
+        "Java_com_example_engine_NativeGguf_runtimeInfo"
+      ],
+      "full_apk_assemble_debug_blocked_by": "Missing Windows 10/11 SDK (kernel32.lib) needed by ggml-vulkan's Windows host tool vulkan-shaders-gen.exe"
+    },
+    "model_catalog": {
+      "library_matches_asset": true,
+      "entry_count": 27,
+      "featured_count": 7,
+      "sha256": "7530c0e45be5b86e6cd62303cf192f83966a0af65b2dbdd1c4fa11b28662c676",
+      "primary_model_filename": "BI-One-1.0-Q4_K_M.gguf",
+      "placeholder_entries_added": false
+    }
+  },
+  "completed_stages": [
+    "Repository scaffold under models/BI-One/ and external storage D:/BI-Antigravity/bi-one-data/",
+    ".gitignore updated to exclude large datasets, checkpoints, and weights",
+    "Foundation selection research and pinned Hugging Face metadata downloaded (Qwen/Qwen3.5-4B)",
+    "BID v1.0 built, cleaned, deduplicated, verified at 9/9 exact targets (25,000 train / 1,575 val / 1,575 test; 15,487,080 tokens; 0 group leakage; 0 bad prompts)",
+    "Imatrix calibration file (133,733 bytes) and single-archive Colab Drive bundle (97,866,734 bytes) generated and checksummed",
+    "Training, distillation, GGUF export, evaluation, publishing scripts and 5 Colab notebooks hardened for Linux portability and dry-run verified",
+    "Colab A100 Stage-1 Full Text SFT completed (23,500 train / 400 val, 15,842.03s, train_loss=0.6376, eval_loss=0.7182, eval_mean_token_accuracy=0.7942, peak_vram_gb=17.568); Multimodal SFT exited 1 at step 25 on image-pad truncation and fell back cleanly, preserving the frozen native vision encoder",
+    "Colab A100 Stage-2 Polish SFT completed (3,200 curated train / 320 val dropping tool-less smoltalk2 rows and balancing bare prompts, 1,942.92s, train_loss=0.3640, eval_loss=0.4040, eval_mean_token_accuracy=0.8840, peak_vram_gb=17.567)",
+    "HF head-to-head release gate passed (14/15 = 0.9333 vs baseline 14/15 = 0.9333, delta=0.0, clean <|im_end|> stopping)",
+    "Merged BF16 model converted and quantized via llama.cpp v0.8.0 (matched to Android CMakeLists.txt) with imatrix calibration into BI-One-1.0-Q4_K_M.gguf (2,708,804,416 bytes) and mmproj-BI-One-1.0-F16.gguf (672,422,944 bytes), downloaded and SHA-256 verified locally",
+    "Colab A100 VM stopped cleanly (0 active sessions, 0.00/hr, 157.95 compute units remaining)",
+    "Published BI One 1.0 GGUF, mmproj, Stage-2 adapter, model card, and verified reports to Hugging Face (https://huggingface.co/sidhrth/BI-1, revision 17afff1a636a9bbf7bf57eeca5d78d4d87692149, 16 files size-verified)",
+    "BI One 1.0 added to synchronized Better Intelligence 3.0.1 catalog (27 entries, 7 featured, ramMb=3118, layers=33, kvBytesPerToken=36864, SHA-256 7530c0e45be5b86e6cd62303cf192f83966a0af65b2dbdd1c4fa11b28662c676) and integrated as primary model across ModelLibrary, AutomaticModelSelector, AiCoreRepository, ModelPresentation, ModelCollectionCard, ModelsScreen, and CapabilitySetup (409/410 unit tests passed, 1 skipped)",
+    "Android ReasoningProfile, TaskRouter, NativeGguf.generateWithThinking, BI One metadata display, and IPC capability discovery integrated with NDK arm64-v8a clang++ compile and 7 exported JNI symbols verified"
+  ],
+  "checkpoints": [
+    {
+      "stage": "stage1_full_text_sft",
+      "report": "models/BI-One/reports/colab_training_report.json",
+      "gpu": "NVIDIA A100-SXM4-40GB",
+      "train_samples": 23500,
+      "val_samples": 400,
+      "elapsed_seconds": 15842.03,
+      "peak_vram_gb": 17.568,
+      "train_loss": 0.6376382296713459,
+      "eval_loss": 0.7182260751724243,
+      "eval_mean_token_accuracy": 0.7941512429714203,
+      "multimodal_stage": {
+        "status": "failed_and_fell_back",
+        "rc": 1,
+        "cause": "ValueError: Mismatch in image token count between text and input_ids when max_seq_length=1536 truncated an oversized Cauldron image; frozen vision encoder weights preserved cleanly."
+      }
+    },
+    {
+      "stage": "stage2_polish_sft",
+      "report": "models/BI-One/reports/colab_polish_training_report.json",
+      "gpu": "NVIDIA A100-SXM4-40GB",
+      "train_samples": 3200,
+      "val_samples": 320,
+      "elapsed_seconds": 1942.92,
+      "peak_vram_gb": 17.567,
+      "train_loss": 0.3640288019180298,
+      "eval_loss": 0.40402036905288696,
+      "eval_mean_token_accuracy": 0.8840377628803253,
+      "local_backup_archive": "D:\\BI-Antigravity\\bi-one-data\\bi_one_1.0_final_adapter.tar.gz",
+      "local_backup_bytes": 117155833,
+      "local_backup_sha256": "b462551a8d74a8ecad88b00ecc2392d58dd94c708103e582da96f00d53c104f1"
+    }
+  ],
+  "evaluations": [
+    {
+      "name": "colab_hf_head_to_head_polish",
+      "report": "models/BI-One/reports/colab_eval_report.json",
+      "foundation_baseline": {
+        "model": "Qwen/Qwen3.5-4B",
+        "passed": 14,
+        "total": 15,
+        "accuracy": 0.9333,
+        "mean_tok_per_s": 13.22,
+        "peak_vram_gb": 3.804
+      },
+      "bi_one_trained": {
+        "model": "Qwen/Qwen3.5-4B + /content/checkpoints/polish_sft/final_adapter",
+        "passed": 14,
+        "total": 15,
+        "accuracy": 0.9333,
+        "mean_tok_per_s": 7.71,
+        "peak_vram_gb": 6.353
+      },
+      "delta_accuracy": 0.0,
+      "release_gate_passed": true
+    },
+    {
+      "name": "gguf_q4_k_m_llama_completion",
+      "report": "models/BI-One/reports/gguf_eval_report.json",
+      "gguf": "BI-One-1.0-Q4_K_M.gguf",
+      "bytes": 2708804416,
+      "passed": 12,
+      "total": 15,
+      "accuracy": 0.8,
+      "note": "gsm8k_1 answered 72; ifeval_1 emitted valid JSON {\"status\": \"ok\", \"count\": 3} and bi_neuron_sequel stated neither source gives a release date, both wrapped by llama-completion <think></think> / > EOF by user stdout framing."
+    }
+  ],
+  "artifacts_delivered": {
+    "manifest": "models/BI-One/reports/gguf_export_manifest.json",
+    "gguf_model": {
+      "path": "D:\\BI-Antigravity\\BetterIntelligence-1\\models\\BI-One-1.0-Q4_K_M.gguf",
+      "quantization": "Q4_K_M",
+      "imatrix_used": true,
+      "bytes": 2708804416,
+      "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+      "llama_cpp_version": "v0.8.0"
+    },
+    "mmproj_projector": {
+      "path": "D:\\BI-Antigravity\\BetterIntelligence-1\\models\\mmproj-BI-One-1.0-F16.gguf",
+      "quantization": "F16 (mmproj)",
+      "bytes": 672422944,
+      "sha256": "ea92ab94b48fe7c9d43080ef16d33b6a29f07e8db78acbd4f891ca80b5fdbf25",
+      "llama_cpp_version": "v0.8.0"
+    }
+  },
+  "published_release": {
+    "manifest": "models/BI-One/reports/published_release.json",
+    "repo": "sidhrth/BI-1",
+    "repo_url": "https://huggingface.co/sidhrth/BI-1",
+    "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+    "uploaded_by": "sidhrth",
+    "verified_remote_files": 16,
+    "gguf_url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/BI-One-1.0-Q4_K_M.gguf",
+    "mmproj_url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/mmproj-BI-One-1.0-F16.gguf"
+  },
+  "blockers": [
+    "Local full APK rebuild (:app:assembleDebug) requires Windows 10/11 SDK (kernel32.lib) in VS 2022 for ggml-vulkan vulkan-shaders-gen host build, or a Linux/CI build",
+    "Multimodal LoRA SFT retry (requiring pixel cap before max_seq_length truncation) deferred after image-pad mismatch at step 25; base frozen native vision encoder is intact in mmproj-BI-One-1.0-F16.gguf"
+  ]
+}

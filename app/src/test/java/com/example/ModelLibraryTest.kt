@@ -78,13 +78,13 @@ class ModelLibraryTest {
 
     @Test fun recommendationUsesAvailableMemoryAndStorage() {
         val models = ModelLibrary.read(ApplicationProvider.getApplicationContext())
-        assertEquals(26, models.size)
+        assertEquals(27, models.size)
         assertTrue(models.all { !it.isInstalled && !it.isActive && !it.isChecksumVerified })
         assertEquals("Qwen 3 0.6B Instruct · LiteRT", ModelLibrary.recommend(models, profile())!!.recommendedModelName)
         assertNull(ModelLibrary.recommend(models, profile(storage = 0.3f)))
         assertNull(ModelLibrary.recommend(models, profile(ram = 512)))
         assertNull(ModelLibrary.recommend(models, profile(abi = "armeabi-v7a")))
-        assertEquals("Gemma 4 E2B Instruct · LiteRT", ModelLibrary.recommend(models, profile(ram = 4096))!!.recommendedModelName)
+        assertEquals("BI One 1.0", ModelLibrary.recommend(models, profile(ram = 4096))!!.recommendedModelName)
     }
 
     @Test fun experimentalModelsAreDiscoverableButNeverAutoRecommended() {
@@ -95,7 +95,7 @@ class ModelLibraryTest {
         assertTrue(experimental.all { it.filename.endsWith(".litertlm") && it.description.contains("NOT benchmarked") })
         assertEquals("Experimental", ModelLibrary.categoryLabel(experimental.first()))
         assertTrue(experimental.all { ModelLibrary.inferenceModel(context, it.filename)?.filename == it.filename })
-        assertEquals("Gemma 4 E2B Instruct · LiteRT", ModelLibrary.recommend(models, profile(ram = 8192))!!.recommendedModelName)
+        assertEquals("BI One 1.0", ModelLibrary.recommend(models, profile(ram = 8192))!!.recommendedModelName)
         assertNull(ModelLibrary.recommend(experimental, profile(ram = 8192)))
     }
 
@@ -130,8 +130,8 @@ class ModelLibraryTest {
         assertTrue(ModelLibrary.fits(sevenB, profile(ram = 6144)))
         assertTrue(ModelLibrary.fits(sevenB, profile(ram = 8192)))
         assertFalse(ModelLibrary.canDownload(sevenB, profile(ram = 8192, storage = 4f)))
-        assertEquals("Gemma 4 E2B Instruct · LiteRT", ModelLibrary.recommend(models, profile(ram = 6144))!!.recommendedModelName)
-        assertEquals("Gemma 4 E2B Instruct · LiteRT", ModelLibrary.recommend(models, profile(ram = 8192))!!.recommendedModelName)
+        assertEquals("BI One 1.0", ModelLibrary.recommend(models, profile(ram = 6144))!!.recommendedModelName)
+        assertEquals("BI One 1.0", ModelLibrary.recommend(models, profile(ram = 8192))!!.recommendedModelName)
         assertEquals(setOf("FAST", "BALANCED", "ADVANCED", "EXPERIMENTAL"), models.mapNotNull(ModelLibrary::category).toSet())
     }
 
@@ -152,7 +152,7 @@ class ModelLibraryTest {
         val asset = context.assets.open("model-library.json").bufferedReader().use { it.readText() }
         assertEquals(java.io.File("../models/library.json").readText().trim(), asset.trim())
         val models = ModelLibrary.read(context)
-        assertEquals(26, models.map { it.filename }.distinct().size)
+        assertEquals(27, models.map { it.filename }.distinct().size)
         assertEquals(setOf("LIGHTWEIGHT", "BALANCED", "QUALITY"), models.map { it.recommendedTier }.toSet())
         for (model in models) {
             assertTrue(model.sha256Checksum!!.matches(Regex("[a-f0-9]{64}")))

@@ -1,0 +1,436 @@
+# BI Intelligence Dataset (BID) v1.0 — Public Dataset Provenance & Licensing Registry
+# Every public source uses a pinned 40-character immutable Hugging Face commit revision.
+# Only commercially compatible subsets (Apache-2.0, MIT, CC-BY-4.0, ODC-BY-1.0) are collected.
+
+sources:
+  # --- GENERAL INTELLIGENCE & REASONING (SmolTalk 2 Apache-2.0 splits) ---
+  - name: "smoltalk2_everyday_reasoning"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smoltalk_everyday_convs_reasoning_Qwen3_32B_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "general_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 800
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_systemchats"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smoltalk_systemchats_Qwen3_32B_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "general_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 700
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_everyday_nothink"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smoltalk_smollm3_everyday_conversations_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "general_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 800
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_summarize_rewrite"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smoltalk_smollm3_smol_summarize_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "general_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 600
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_magpie_ultra_nothink"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smoltalk_smollm3_smol_magpie_ultra_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "general_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 900
+    shuffle_buffer: 500
+
+  - name: "smoltalk2_multiturn_if_think"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "multi_turn_reasoning_if_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "advanced_reasoning"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 1400
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_openthoughts3_think"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "OpenThoughts3_1.2M_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "advanced_reasoning"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 1400
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_toolcalling_traces"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smolagents_toolcalling_traces_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "function_tool_calling"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 900
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_multilingual8"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "smoltalk_multilingual8_Qwen3_32B_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "multilingual_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 350
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_aya_multilingual"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "aya_dataset_Qwen3_32B_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "multilingual_intelligence"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 250
+    shuffle_buffer: 2000
+
+  - name: "smoltalk2_openthoughts3_nothink"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "OpenThoughts3_1.2M_no_think_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "advanced_reasoning"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 2400
+    shuffle_buffer: 500
+
+  - name: "smoltalk2_mot_science_nothink"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "Mixture_of_Thoughts_science_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "mathematics_science"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 500
+    shuffle_buffer: 500
+
+  - name: "smoltalk2_xlam_traces"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "xlam_traces_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "function_tool_calling"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 800
+    shuffle_buffer: 500
+
+  - name: "smoltalk2_hermes_fc"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "SFT"
+    split: "hermes_function_calling_v1_no_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    category: "function_tool_calling"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"
+    target_collect: 800
+    shuffle_buffer: 500
+
+  # --- DOLCI & TULU 3 (ODC-BY; strict subset allowlist, non-redistributable raw text) ---
+  - name: "dolci_instruct_sft"
+    dataset_id: "allenai/Dolci-Instruct-SFT"
+    config: "default"
+    split: "train"
+    revision: "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221"
+    category: "general_intelligence"
+    license: "odc-by-1.0"
+    redistributable: false
+    url: "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT"
+    target_collect: 3200
+    max_scan: 25000
+    shuffle_buffer: 4000
+    allowed_subsets:
+      - "Dolci Instruct OpenThoughts3+ Science"
+      - "Dolci Instruct Python Algorithms"
+      - "Dolci Instruct Precise IF"
+      - "Logic Puzzles"
+      - "Tulu 3 Persona MATH"
+      - "Tulu 3 Persona GSM"
+      - "Tulu 3 Persona Python"
+      - "Tulu 3 Persona Algebra"
+      - "FLAN"
+      - "OpenAssistant"
+      - "CoCoNot"
+      - "TableGPT"
+      - "SciRiff"
+      - "Aya"
+
+  - name: "tulu3_sft_oasst"
+    dataset_id: "allenai/tulu-3-sft-mixture"
+    config: "default"
+    split: "train"
+    revision: "b14afda60f1bbebe55d5d2fa1e4df5042f97f8be"
+    category: "general_intelligence"
+    license: "odc-by-1.0"
+    redistributable: false
+    url: "https://huggingface.co/datasets/allenai/tulu-3-sft-mixture"
+    target_collect: 1000
+    max_scan: 12000
+    shuffle_buffer: 4000
+    allowed_subsets:
+      - "ai2-adapt-dev/oasst1_converted"
+      - "ai2-adapt-dev/flan_v2_converted"
+      - "ai2-adapt-dev/coconot_converted"
+      - "ai2-adapt-dev/tulu_v3.9_personahub_ifdata_manual_seed_v1"
+
+  # --- MATHEMATICS & SCIENCE ---
+  - name: "nvidia_openmathreasoning_cot"
+    dataset_id: "nvidia/OpenMathReasoning"
+    config: "default"
+    split: "cot"
+    revision: "d3d08664755704f422af97d43a7ff0ded4bd95df"
+    category: "mathematics_science"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/nvidia/OpenMathReasoning"
+    target_collect: 1400
+    max_scan: 10000
+    shuffle_buffer: 2000
+
+  - name: "nvidia_openmathreasoning_tir"
+    dataset_id: "nvidia/OpenMathReasoning"
+    config: "default"
+    split: "tir"
+    revision: "d3d08664755704f422af97d43a7ff0ded4bd95df"
+    category: "mathematics_science"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/nvidia/OpenMathReasoning"
+    target_collect: 600
+    max_scan: 6000
+    shuffle_buffer: 2000
+
+  # --- PROGRAMMING ---
+  # Note: nvidia/OpenCodeReasoning-2 was inspected and excluded because its upstream
+  # `question` field contains "-" placeholders unless externally joined.
+  # Verified replacement: nvidia/OpenCodeReasoning split_0 contains full problem statements in `input`.
+  - name: "nvidia_opencodereasoning_split0"
+    dataset_id: "nvidia/OpenCodeReasoning"
+    config: "split_0"
+    split: "split_0"
+    revision: "20a1ca19c0d050fe9057fc08339d6b370ec1c67a"
+    columns: ["id", "input", "solution", "license", "difficulty"]
+    category: "programming"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/nvidia/OpenCodeReasoning"
+    target_collect: 2500
+    max_scan: 8000
+    shuffle_buffer: 1
+
+  # --- FUNCTION & TOOL CALLING ---
+  - name: "smolagents_toolcalling"
+    dataset_id: "smolagents/toolcalling"
+    config: "default"
+    split: "train"
+    revision: "b77a75ec40ee61dfd0891ee3ad0cbd6802b8f7a2"
+    category: "function_tool_calling"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/smolagents/toolcalling"
+    target_collect: 700
+    max_scan: 6000
+    shuffle_buffer: 200
+
+  - name: "salesforce_xlam_function_calling"
+    dataset_id: "Salesforce/xlam-function-calling-60k"
+    config: "default"
+    split: "train"
+    revision: "26d14ebfe18b1f7b524bd39b404b50af5dc97866"
+    category: "function_tool_calling"
+    license: "cc-by-4.0"
+    redistributable: false
+    requires_auth: true
+    url: "https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k"
+    target_collect: 600
+    max_scan: 5000
+    shuffle_buffer: 2000
+
+  # --- MULTILINGUAL (IndicAlign CC-BY-4.0; excluding Indic_ShareLlama & Toxic sets) ---
+  - name: "indicalign_dolly_ml_ta_hi"
+    dataset_id: "ai4bharat/indic-align"
+    config: "Dolly_T"
+    split: "train"
+    revision: "032b6a9070e7f85f1a38e0506419f4590a20455a"
+    category: "multilingual_intelligence"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/ai4bharat/indic-align"
+    target_collect: 450
+    max_scan: 4000
+    shuffle_buffer: 200
+
+  - name: "indicalign_oasst_ml_ta_hi"
+    dataset_id: "ai4bharat/indic-align"
+    config: "OpenAssistant_T"
+    split: "train"
+    revision: "032b6a9070e7f85f1a38e0506419f4590a20455a"
+    category: "multilingual_intelligence"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/ai4bharat/indic-align"
+    target_collect: 350
+    max_scan: 3500
+    shuffle_buffer: 200
+
+  - name: "indicalign_wikihow_ml_ta_hi"
+    dataset_id: "ai4bharat/indic-align"
+    config: "WikiHow"
+    split: "train"
+    revision: "032b6a9070e7f85f1a38e0506419f4590a20455a"
+    category: "multilingual_intelligence"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/ai4bharat/indic-align"
+    target_collect: 250
+    max_scan: 3000
+    shuffle_buffer: 200
+
+  - name: "indicalign_anudesh"
+    dataset_id: "ai4bharat/indic-align"
+    config: "Anudesh"
+    split: "train"
+    revision: "032b6a9070e7f85f1a38e0506419f4590a20455a"
+    category: "multilingual_intelligence"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/ai4bharat/indic-align"
+    target_collect: 200
+    max_scan: 2000
+    shuffle_buffer: 200
+
+  # --- VISUAL REASONING (The Cauldron commercially permissive subsets ONLY) ---
+  - name: "cauldron_chart2text"
+    dataset_id: "HuggingFaceM4/the_cauldron"
+    config: "chart2text"
+    split: "train"
+    revision: "847a98a779b1652d65111daf20c972dfcd333605"
+    category: "visual_reasoning"
+    license: "mit+cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron"
+    target_collect: 250
+    max_scan: 1500
+    shuffle_buffer: 100
+
+  - name: "cauldron_vistext"
+    dataset_id: "HuggingFaceM4/the_cauldron"
+    config: "vistext"
+    split: "train"
+    revision: "847a98a779b1652d65111daf20c972dfcd333605"
+    category: "visual_reasoning"
+    license: "mit+cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron"
+    target_collect: 200
+    max_scan: 1500
+    shuffle_buffer: 100
+
+  - name: "cauldron_dvqa"
+    dataset_id: "HuggingFaceM4/the_cauldron"
+    config: "dvqa"
+    split: "train"
+    revision: "847a98a779b1652d65111daf20c972dfcd333605"
+    category: "visual_reasoning"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron"
+    target_collect: 200
+    max_scan: 1500
+    shuffle_buffer: 100
+
+  - name: "cauldron_figureqa"
+    dataset_id: "HuggingFaceM4/the_cauldron"
+    config: "figureqa"
+    split: "train"
+    revision: "847a98a779b1652d65111daf20c972dfcd333605"
+    category: "visual_reasoning"
+    license: "mit"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron"
+    target_collect: 250
+    max_scan: 1500
+    shuffle_buffer: 100
+
+  - name: "cauldron_iconqa"
+    dataset_id: "HuggingFaceM4/the_cauldron"
+    config: "iconqa"
+    split: "train"
+    revision: "847a98a779b1652d65111daf20c972dfcd333605"
+    category: "visual_reasoning"
+    license: "cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron"
+    target_collect: 250
+    max_scan: 1500
+    shuffle_buffer: 100
+
+  - name: "cauldron_ai2d"
+    dataset_id: "HuggingFaceM4/the_cauldron"
+    config: "ai2d"
+    split: "train"
+    revision: "847a98a779b1652d65111daf20c972dfcd333605"
+    category: "visual_reasoning"
+    license: "apache-2.0+cc-by-4.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron"
+    target_collect: 150
+    max_scan: 1500
+    shuffle_buffer: 100
+
+# Preference optimization config (separate from SFT mixture)
+preference_sources:
+  - name: "smoltalk2_preference_think"
+    dataset_id: "HuggingFaceTB/smoltalk2"
+    config: "Preference"
+    split: "tulu_3_8b_pref_mix_Qwen3_32B_Qwen3_0.6B_think"
+    revision: "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+    license: "apache-2.0"
+    redistributable: true
+    url: "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2"

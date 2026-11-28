@@ -328,8 +328,14 @@ internal class TaskRouter(private val context: Context, private val repository: 
         synchronized(lock) { work.selectedModel = model.id }
         phase(work, "PROCESSING")
         val params = if (polishing) PolishText.parameters(size, request.text)
-        else GenerationParams(contextSize = size, maxTokens = quality.outputTokens,
-            history = request.history, systemPrompt = repository.buildClientSystemPrompt(work.caller.pkg, null))
+        else {
+            val base = GenerationParams(contextSize = size, maxTokens = quality.outputTokens,
+                history = request.history, systemPrompt = repository.buildClientSystemPrompt(work.caller.pkg, null))
+            val profile = repository.preferencesRepository.reasoningProfile.first()
+            if (request.quality == null) profile.applyTo(base)
+            else base.copy(reasoningProfile = profile,
+                enableThinking = profile == com.example.engine.ReasoningProfile.DEEP && quality != TaskQuality.FAST)
+        }
         val text = engine.generateTaskText(if (polishing) PolishText.prompt(request.text) else request.text,
             params.copy(processingOverride = configuration.backend.takeUnless { it == ProcessingMode.AUTO })) {
             work.callback.onText(work.id, it)

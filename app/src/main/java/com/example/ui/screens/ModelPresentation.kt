@@ -16,7 +16,8 @@ internal object ModelPresentation {
     private val activeTransferStates = setOf("DOWNLOADING", "QUEUED")
 
     fun byRam(models: List<ModelEntity>, requestedContext: Int, filter: String = ALL): List<ModelEntity> = models.sortedWith(
-        compareBy<ModelEntity> { estimatedRam(it, requestedContext, filter) }
+        compareBy<ModelEntity> { if (ModelLibrary.isPrimaryModel(it)) 0 else 1 }
+            .thenBy { estimatedRam(it, requestedContext, filter) }
             .thenBy { it.name }.thenBy { it.id })
 
     fun hasTransfer(model: ModelEntity) = !model.isInstalled && model.downloadState in transferStates

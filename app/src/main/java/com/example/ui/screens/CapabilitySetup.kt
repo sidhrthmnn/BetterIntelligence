@@ -179,8 +179,10 @@ internal fun SmartModelCollection(viewModel: AiCoreViewModel, models: List<Model
         val text = when (tier) {
             "Essential" -> candidates.minByOrNull { TaskModels.estimateMb(it, TaskType.TEXT_GENERATION) }
             "Advanced" -> candidates.maxByOrNull { TaskModels.estimateMb(it, TaskType.TEXT_GENERATION) }
-            else -> candidates.filter { ModelLibrary.category(it) == "BALANCED" }
+            else -> candidates.filter { ModelLibrary.isPrimaryModel(it) }
                 .minByOrNull { TaskModels.estimateMb(it, TaskType.TEXT_GENERATION) }
+                ?: candidates.filter { ModelLibrary.category(it) == "BALANCED" }
+                    .minByOrNull { TaskModels.estimateMb(it, TaskType.TEXT_GENERATION) }
                 ?: candidates.minByOrNull { TaskModels.estimateMb(it, TaskType.TEXT_GENERATION) }
         }
         val mediaChoices = candidates.filter {

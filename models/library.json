@@ -479,7 +479,7 @@
     "manualOnly": true
   },
   {
-    "name": "LFM 2.5 Vision 450M \u00b7 LiteRT",
+    "name": "LFM 2.5 Vision 450M · LiteRT",
     "filename": "LFM2.5-VL-450M_int4_fixB.litertlm",
     "architecture": "lfm2vl",
     "featured": true,
@@ -501,7 +501,7 @@
     "runtimeMemoryFloorMb": 1050
   },
   {
-    "name": "Qwen 3.5 2B \u00b7 LiteRT",
+    "name": "Qwen 3.5 2B · LiteRT",
     "filename": "Qwen3.5-2B_int8.litertlm",
     "architecture": "qwen3_5",
     "parameters": "2B",
@@ -523,5 +523,42 @@
     "runtimeMaxContext": 4096,
     "featured": true,
     "recommendedMode": "ADVANCED"
+  },
+  {
+    "name": "BI One 1.0",
+    "filename": "BI-One-1.0-Q4_K_M.gguf",
+    "architecture": "qwen35",
+    "parameters": "4B",
+    "ramMb": 3118,
+    "bytes": 2708804416,
+    "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+    "repo": "sidhrth/BI-1",
+    "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+    "url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/BI-One-1.0-Q4_K_M.gguf",
+    "license": "apache-2.0",
+    "tier": "QUALITY",
+    "description": "BI One 1.0 by Have an Idea (Q4_K_M GGUF). Trained on BID v1.0 over Qwen3.5-4B for reasoning, coding, tool calling, multilingual (EN/ML/TA/HI) and grounded answers. Supports Fast/Balanced/Deep profiles. HF 14/15 (93.3%, release gate passed vs Qwen3.5-4B 14/15); GGUF v0.8.0 imatrix Q4_K_M verified",
+    "quantization": "Q4_K_M",
+    "layers": 33,
+    "kvBytesPerToken": 36864,
+    "recommendedMode": "BALANCED",
+    "context": 2048,
+    "manualOnly": false,
+    "featured": true,
+    "isBiModel": true,
+    "isPrimaryModel": true,
+    "developer": "Have an Idea",
+    "version": "1.0",
+    "releaseStatus": "RELEASE",
+    "capabilities": "Chat, Reasoning, Math, Coding, Multilingual (EN/ML/TA/HI), Tool calling, Structured JSON, Evidence analysis",
+    "supportedEngines": [
+      "llama.cpp (CPU/Vulkan)"
+    ],
+    "benchmarkSummary": "HF 14/15 (93.3%, release gate passed vs Qwen3.5-4B 14/15); GGUF v0.8.0 imatrix Q4_K_M verified",
+    "reasoningProfiles": [
+      "FAST",
+      "BALANCED",
+      "DEEP"
+    ]
   }
 ]

@@ -1,0 +1,200 @@
+[
+  {
+    "repo_id": "Qwen/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+    "role": "PRIMARY_SELECTED",
+    "license": "apache-2.0",
+    "gated": false,
+    "architecture_hf": "Qwen3_5ForConditionalGeneration",
+    "architecture_gguf": "qwen35",
+    "total_parameters": 4659865088,
+    "active_parameters": 4659865088,
+    "modalities": ["text", "image", "video"],
+    "native_context": 262144,
+    "vocab_size": 248320,
+    "kv_bytes_per_token_f16": 32768,
+    "kv_2k_mib": 64,
+    "published_benchmarks": {
+      "MMLU_Pro": 79.1,
+      "GPQA_Diamond": 76.2,
+      "IFEval": 89.8,
+      "LiveCodeBench_v6": 55.8,
+      "BFCL_V4": 50.3,
+      "TAU2_Bench": 79.9,
+      "MMLU_ProX_29langs": 71.5,
+      "MMMU": 77.6,
+      "MMMU_Pro": 66.3,
+      "MathVision": 74.6,
+      "MathVista_mini": 85.1,
+      "OCRBench": 85.0
+    },
+    "bi_measured_honor_vkp_nx9_q4km": {
+      "download_bytes": 2740937888,
+      "estimated_ram_2k_mb": 3143,
+      "measured_peak_pss_mib": 3061,
+      "criteria_matched": "14/14",
+      "median_decode_tok_s": 5.87
+    },
+    "llama_cpp_verified_in_bi": true,
+    "litert_lm_note": "Upstream litert-community/Qwen3.5-4B has reported Qualcomm GPU reboot on LiteRT-LM 0.18; prioritize llama.cpp GGUF."
+  },
+  {
+    "repo_id": "google/gemma-4-E4B-it",
+    "revision": "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c",
+    "role": "RUNNER_UP_BENCHMARK_BASELINE",
+    "license": "apache-2.0",
+    "gated": false,
+    "architecture_hf": "Gemma4ForConditionalGeneration",
+    "architecture_gguf": "gemma4",
+    "total_parameters": 7996156490,
+    "active_parameters": "4.5B effective (8.0B total with PLE embeddings)",
+    "modalities": ["text", "image", "audio", "video"],
+    "native_context": 131072,
+    "vocab_size": 262144,
+    "kv_bytes_per_token_f16": 172032,
+    "kv_2k_mib": 336,
+    "published_benchmarks": {
+      "MMLU_Pro": 69.4,
+      "GPQA_Diamond": 58.6,
+      "LiveCodeBench_v6": 52.0,
+      "TAU2_Bench": 42.2,
+      "MMMLU": 76.6,
+      "MMMU_Pro": 52.6,
+      "MathVision": 59.5
+    },
+    "bi_measured_honor_vkp_nx9_q4km": {
+      "download_bytes": 4977171584,
+      "estimated_ram_2k_mb": 5718,
+      "measured_decode_tok_s_cpu_gguf": 5.31,
+      "measured_peak_pss_mib_cpu_gguf": 4672,
+      "litert_cpu_tok_s": 14.51,
+      "litert_gpu_tok_s": 18.41
+    },
+    "llama_cpp_verified_in_bi": true,
+    "selection_notes": "Strong LiteRT-LM OpenCL GPU speed and native audio, but significantly lower published reasoning/coding/MMMU-Pro scores than Qwen3.5-4B and 1.82x larger Q4_K_M GGUF weight footprint (4.98 GB vs 2.74 GB) plus 5.25x larger KV cache per token."
+  },
+  {
+    "repo_id": "Qwen/Qwen3.5-9B",
+    "revision": "c20223623576",
+    "role": "CONSIDERED_TOO_LARGE_FOR_3GB_MOBILE",
+    "license": "apache-2.0",
+    "gated": false,
+    "architecture_hf": "Qwen3_5ForConditionalGeneration",
+    "total_parameters": "~9B",
+    "modalities": ["text", "image", "video"],
+    "native_context": 262144,
+    "published_benchmarks": {
+      "MMLU_Pro": 82.5,
+      "GPQA_Diamond": 81.7,
+      "LiveCodeBench_v6": 65.6,
+      "BFCL_V4": 66.1
+    },
+    "selection_notes": "Highest raw intelligence in size bracket, ~5.7 GB Q4_K_M exceeds ~3 GB mobile RAM target; good candidate for desktop/pro tier or teacher exploration."
+  },
+  {
+    "repo_id": "Qwen/Qwen3.5-2B",
+    "revision": "15852e8c1636",
+    "role": "CONSIDERED_LOW_RAM_OPTION",
+    "license": "apache-2.0",
+    "gated": false,
+    "architecture_hf": "Qwen3_5ForConditionalGeneration",
+    "total_parameters": "~2B",
+    "modalities": ["text", "image", "video"],
+    "bi_measured_honor_vkp_nx9_q4km": {
+      "download_bytes": 1280835840,
+      "estimated_ram_2k_mb": 1599,
+      "measured_peak_pss_mib": 1595,
+      "criteria_matched": "12/14",
+      "median_decode_tok_s": 13.04
+    },
+    "selection_notes": "Already failed basic arithmetic (subtraction check) in BI phone test (12/14 vs Qwen3.5-4B 14/14). Sacrifices too much intelligence."
+  },
+  {
+    "repo_id": "Qwen/Qwen3-VL-4B-Instruct",
+    "revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+    "role": "SUPERSEDED_BY_QWEN3_5",
+    "license": "apache-2.0",
+    "gated": false,
+    "total_parameters": 4437815808,
+    "modalities": ["text", "image", "video"],
+    "selection_notes": "Superseded by Qwen3.5-4B hybrid linear-attention architecture with lower KV cache and stronger benchmarks."
+  },
+  {
+    "repo_id": "Qwen/Qwen3-4B-Instruct-2507",
+    "revision": "cdbee75f17c0",
+    "role": "TEXT_ONLY_SUPERSEDED",
+    "license": "apache-2.0",
+    "gated": false,
+    "total_parameters": "~4B",
+    "modalities": ["text"],
+    "kv_bytes_per_token_f16": 147456,
+    "selection_notes": "Text-only and 4.5x higher KV cache bytes/token (147,456 vs 32,768) than Qwen3.5-4B."
+  },
+  {
+    "repo_id": "google/gemma-4-E2B-it",
+    "revision": "4adf15748de9",
+    "role": "CONSIDERED_SMALLER_ALTERNATIVE",
+    "license": "apache-2.0",
+    "gated": false,
+    "total_parameters": "~5.1B total (2.3B effective)",
+    "modalities": ["text", "image", "audio", "video"],
+    "kv_bytes_per_token_f16": 71680,
+    "selection_notes": "3.35 GB Q4_0 GGUF is actually larger on disk than Qwen3.5-4B Q4_K_M (2.74 GB) while scoring lower on MMLU-Pro (60.0 vs 79.1)."
+  },
+  {
+    "repo_id": "google/gemma-3-4b-it",
+    "revision": "093f9f388b31",
+    "role": "REJECTED_GATED_AND_SUPERSEDED",
+    "license": "gemma",
+    "gated": "manual",
+    "modalities": ["text", "image"],
+    "selection_notes": "Gated custom Gemma license (non-Apache-2.0) and superseded by Gemma 4 and Qwen3.5."
+  },
+  {
+    "repo_id": "mistralai/Ministral-3-3B-Instruct-2512",
+    "revision": "d07744a1b69c36ce86636d90ac03c7ca710d40d4",
+    "role": "CONSIDERED",
+    "license": "apache-2.0",
+    "gated": false,
+    "total_parameters": 3849090048,
+    "modalities": ["text", "image"],
+    "selection_notes": "Apache-2.0 with Pixtral vision, narrower Indic language coverage than Qwen3.5/Gemma4 and distributed in FP8 safetensors."
+  },
+  {
+    "repo_id": "mistralai/Ministral-3-8B-Instruct-2512",
+    "revision": "d2ff65a33fc5f72d77a65a2bc366feefd44ca320",
+    "role": "CONSIDERED_HIGH_RAM",
+    "license": "apache-2.0",
+    "gated": false,
+    "total_parameters": 8918026240,
+    "modalities": ["text", "image"],
+    "selection_notes": "8.9B parameters (~5.5 GB Q4_K_M) exceeds mobile target RAM."
+  },
+  {
+    "repo_id": "meta-llama/Llama-3.2-3B-Instruct",
+    "revision": "0cb88a4f764b",
+    "role": "REJECTED_TEXT_ONLY_AND_LICENSE",
+    "license": "llama3.2",
+    "gated": "manual",
+    "modalities": ["text"],
+    "selection_notes": "Text-only, gated Llama 3.2 community license, weaker reasoning/multilingual intelligence."
+  },
+  {
+    "repo_id": "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+    "revision": "916b56a44061",
+    "role": "REJECTED_TEXT_ONLY_AND_SIZE",
+    "license": "mit",
+    "gated": false,
+    "modalities": ["text"],
+    "selection_notes": "Text-only older Qwen2.5-7B base (~4.7 GB Q4_K_M, ~5.2 GB RAM), no vision, no non-thinking mode."
+  },
+  {
+    "repo_id": "microsoft/bitnet-b1.58-2B-4T",
+    "revision": "04c3b9ad9361",
+    "role": "SEPARATE_RD_TRACK",
+    "license": "mit",
+    "gated": false,
+    "modalities": ["text"],
+    "selection_notes": "Ternary 1.58-bit weights (~0.4 GB RAM); text-only, narrower multilingual/vision capability, requires bitnet.cpp/custom kernels; tracked separately without risking BI One 1.0 release."
+  }
+]

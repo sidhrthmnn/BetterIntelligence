@@ -246,6 +246,12 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
         AlertDialog(onDismissRequest = { detailsId = null }, title = { Text(model.name) }, text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(model.description, style = MaterialTheme.typography.bodyMedium)
+                ModelLibrary.metadata(model)?.let { meta ->
+                    Text("${meta.developer} · v${meta.version} · ${meta.releaseStatus}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Capabilities: ${model.capabilities}", style = MaterialTheme.typography.bodySmall)
+                    Text("Engines: ${meta.supportedEngines.joinToString(", ")} · Profiles: ${meta.reasoningProfiles.joinToString("/")}", style = MaterialTheme.typography.bodySmall)
+                    if (meta.benchmarkSummary.isNotBlank()) Text("Benchmarks: ${meta.benchmarkSummary}", style = MaterialTheme.typography.bodySmall)
+                }
                 val memoryContext = ModelPresentation.loadContext(model, generationParams.contextSize)
                 Text("${ModelPresentation.size(model.fileSizeMb)} download · ~${ModelPresentation.size(ModelPresentation.estimatedRam(model, generationParams.contextSize))} RAM", style = MaterialTheme.typography.bodyMedium)
                 val mediaLabels = TaskModels.capabilities(model).intersect(TaskModels.mediaTypes)
@@ -259,7 +265,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                     TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/$repo"))) }) { Text("Model source and license") }
                 }
 
-                if (model.isInstalled && TaskType.TEXT_GENERATION in TaskModels.capabilities(model) && active?.id != model.id && secondary?.id != model.id && ModelLibrary.category(model) != "EXPERIMENTAL") {
+                if (model.isInstalled && TaskType.TEXT_GENERATION in TaskModels.capabilities(model) && active?.id != model.id && secondary?.id != model.id && (ModelLibrary.isBiModel(model) || ModelLibrary.category(model) != "EXPERIMENTAL")) {
                     TextButton(onClick = { viewModel.setSecondaryModel(model); detailsId = null }) { Text("Use as low-memory fallback") }
                 }
                 if (model.isInstalled && TaskModels.capabilities(model).isNotEmpty()) {

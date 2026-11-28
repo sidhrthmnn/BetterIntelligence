@@ -221,10 +221,10 @@ Java_com_example_engine_NativeGguf_countTokens(JNIEnv *env, jobject, jbyteArray 
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_engine_NativeGguf_generate(JNIEnv *env, jobject, jbyteArray promptBytes,
+Java_com_example_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jbyteArray promptBytes,
         jbyteArray systemBytes, jobject observer, jint maxTokens, jint threads, jint contextSize,
         jfloat temperature, jfloat topP, jint topK, jint timeoutMs,
-        jobjectArray historyRoles, jobjectArray historyContents) {
+        jobjectArray historyRoles, jobjectArray historyContents, jboolean enableThinking) {
     try {
         std::lock_guard<std::mutex> lock(guard);
         if (!model) throw std::runtime_error("No GGUF model selected");
@@ -275,12 +275,14 @@ Java_com_example_engine_NativeGguf_generate(JNIEnv *env, jobject, jbyteArray pro
         llama_model_meta_val_str(model.get(), "general.architecture", architecture, sizeof(architecture));
         if (std::string(architecture) == "gemma4" && std::string(chatTemplate).find("<|turn>") != std::string::npos) {
             // llama_chat_apply_template's legacy formatter does not implement
-            // Gemma 4. Use Google's documented text-only, thinking-disabled
-            // format. Keep this scoped to Gemma 4; never guess another model's
-            // template. BOS is added once by llama_tokenize below.
+            // Gemma 4. Use Google's documented format, enabling <|think|> only when requested.
+            // BOS is added once by llama_tokenize below.
             // https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4
             std::string text;
-            if (!system.empty()) text += "<|turn>system\n" + system + "<turn|>\n";
+            const std::string effectiveSystem = enableThinking
+                ? (system.empty() ? std::string("<|think|>") : "<|think|>\n" + system)
+                : system;
+            if (!effectiveSystem.empty()) text += "<|turn>system\n" + effectiveSystem + "<turn|>\n";
             for (jsize i = 0; i < historyCount; ++i)
                 text += "<|turn>" + (roles[i] == "assistant" ? std::string("model") : roles[i]) + "\n" + contents[i] + "<turn|>\n";
             text += "<|turn>user\n" + user + "<turn|>\n<|turn>model\n";
@@ -292,19 +294,17 @@ Java_com_example_engine_NativeGguf_generate(JNIEnv *env, jobject, jbyteArray pro
             formatted.resize(size + 1);
             size = llama_chat_apply_template(chatTemplate, messages.data(), messages.size(), true, formatted.data(), formatted.size());
             if (size <= 0 || size > static_cast<int>(formatted.size())) throw std::runtime_error("Cannot format prompt");
-            // The legacy ChatML formatter cannot evaluate enable_thinking=false.
-            // Match the model publisher's documented non-thinking generation
-            // prefix, only when this model's own template declares that switch.
-            // https://huggingface.co/Qwen/Qwen3-1.7B#switching-between-thinking-and-non-thinking-mode
-            // SmolLM3's embedded template uses the same empty thought prefix.
+            // Match the model publisher's documented thinking/non-thinking prefix
+            // only when this model's own template declares enable_thinking.
             const std::string arch(architecture), tmpl(chatTemplate);
             const std::string prompt(formatted.data(), size);
             const std::string suffix = "<|im_start|>assistant\n";
             if ((arch == "qwen3" || arch == "qwen35" || arch == "smollm3" || arch == "lfm3") && tmpl.find("enable_thinking") != std::string::npos &&
                 prompt.size() >= suffix.size() && prompt.compare(prompt.size() - suffix.size(), suffix.size(), suffix) == 0) {
-                // LiquidAI's own template uses the compact empty thought prefix.
-                // https://huggingface.co/LiquidAI/LFM3-1.7B/blob/main/chat_template.jinja
-                const std::string text = prompt + (arch == "lfm3" ? "<think></think>" : "<think>\n\n</think>\n\n");
+                const std::string thinkPrefix = enableThinking
+                    ? "<think>\n"
+                    : (arch == "lfm3" ? "<think></think>" : "<think>\n\n</think>\n\n");
+                const std::string text = prompt + thinkPrefix;
                 formatted.assign(text.begin(), text.end()); size = static_cast<int>(formatted.size());
             }
         }

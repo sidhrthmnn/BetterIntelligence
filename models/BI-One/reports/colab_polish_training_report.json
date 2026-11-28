@@ -1,0 +1,28 @@
+{
+  "run_name": "bi-one-1.0-polish-sft-a100",
+  "backend": "transformers+peft+trl",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "peak_vram_gb": 17.567,
+  "elapsed_seconds": 1942.92,
+  "train_samples": 3200,
+  "val_samples": 320,
+  "train_metrics": {
+    "train_runtime": 1880.214,
+    "train_samples_per_second": 1.702,
+    "train_steps_per_second": 0.106,
+    "total_flos": 1.0252048880480256e+17,
+    "train_loss": 0.3640288019180298,
+    "epoch": 1.0
+  },
+  "eval_metrics": {
+    "eval_loss": 0.40402036905288696,
+    "eval_runtime": 45.5451,
+    "eval_samples_per_second": 7.026,
+    "eval_steps_per_second": 0.878,
+    "eval_entropy": 0.39703170396387577,
+    "eval_mean_token_accuracy": 0.8840377628803253,
+    "eval_num_tokens": 1393020.0,
+    "epoch": 1.0
+  },
+  "final_adapter_dir": "/content/checkpoints/polish_sft/final_adapter"
+}

@@ -1,0 +1,19 @@
+{
+  "artifacts": [
+    {
+      "filename": "BI-One-1.0-Q4_K_M.gguf",
+      "quantization": "Q4_K_M",
+      "bytes": 2708804416,
+      "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+      "imatrix_used": true,
+      "smoke_output": "<think>\n\n</think>\n\n102\n\n> EOF by user"
+    },
+    {
+      "filename": "mmproj-BI-One-1.0-F16.gguf",
+      "quantization": "F16 (mmproj)",
+      "bytes": 672422944,
+      "sha256": "ea92ab94b48fe7c9d43080ef16d33b6a29f07e8db78acbd4f891ca80b5fdbf25",
+      "role": "vision_projector"
+    }
+  ]
+}

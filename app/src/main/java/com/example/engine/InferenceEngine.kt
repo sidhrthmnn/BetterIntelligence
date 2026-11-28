@@ -40,7 +40,9 @@ data class GenerationParams(
     val history: List<ChatTurn> = emptyList(),
     val autoContinue: Boolean = false,
     val internalPlanning: Boolean = false,
-    val processingOverride: ProcessingMode? = null
+    val processingOverride: ProcessingMode? = null,
+    val enableThinking: Boolean = false,
+    val reasoningProfile: ReasoningProfile = ReasoningProfile.BALANCED
 )
 
 /**

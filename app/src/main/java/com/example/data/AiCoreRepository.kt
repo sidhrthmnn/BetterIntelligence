@@ -492,9 +492,12 @@ class AiCoreRepository(
         if (!configuration.auto) return ranked
         val remaining = candidates.filter { it.id !in ranked.map { model -> model.id } &&
             (type == TaskType.EMBEDDINGS || ModelLibrary.automaticUseAllowed(it)) }
-        val order = if (configuration.quality == com.example.tasks.TaskQuality.QUALITY && type != TaskType.TEXT_POLISH)
+        val bySize = if (configuration.quality == com.example.tasks.TaskQuality.QUALITY && type != TaskType.TEXT_POLISH)
             remaining.sortedByDescending { TaskModels.estimateMb(it, type) }
         else remaining.sortedBy { TaskModels.estimateMb(it, type) }
+        val order = if (type in TaskModels.text) {
+            bySize.sortedBy { if (ModelLibrary.isPrimaryModel(it)) 0 else 1 }
+        } else bySize
         return ranked + order
     }
 

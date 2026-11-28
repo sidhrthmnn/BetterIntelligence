@@ -1,0 +1,707 @@
+{
+  "dataset_name": "BI Intelligence Dataset (BID)",
+  "version": "1.0",
+  "developer": "Have an Idea",
+  "created_at": "2026-11-28T16:10:42.760180+00:00",
+  "tokenizer_used": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+  "local_storage_root": "D:\\BI-Antigravity\\bi-one-data\\bid_v1",
+  "splits_summary": {
+    "train": 25000,
+    "val": 1575,
+    "test": 1575,
+    "train_redistributable": 21619,
+    "group_leakage_count": 0
+  },
+  "sources": [
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "bi_tool_calling",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 1555,
+      "rejected": 45
+    },
+    {
+      "dataset": "nvidia/OpenMathReasoning",
+      "subset": "cot",
+      "url": "https://huggingface.co/datasets/nvidia/OpenMathReasoning",
+      "revision": "d3d08664755704f422af97d43a7ff0ded4bd95df",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 1398,
+      "rejected": 2
+    },
+    {
+      "dataset": "allenai/tulu-3-sft-mixture",
+      "subset": "ai2-adapt-dev/oasst1_converted",
+      "url": "https://huggingface.co/datasets/allenai/tulu-3-sft-mixture",
+      "revision": "b14afda60f1bbebe55d5d2fa1e4df5042f97f8be",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 987,
+      "rejected": 13
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/hermes_function_calling_v1_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 789,
+      "rejected": 11
+    },
+    {
+      "dataset": "HuggingFaceM4/the_cauldron",
+      "subset": "chart2text",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron",
+      "revision": "847a98a779b1652d65111daf20c972dfcd333605",
+      "license": "mit+cc-by-4.0",
+      "redistributable": true,
+      "accepted": 250,
+      "rejected": 0
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "bookshelf_synthetic",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 626,
+      "rejected": 4
+    },
+    {
+      "dataset": "smolagents/toolcalling",
+      "subset": "default",
+      "url": "https://huggingface.co/datasets/smolagents/toolcalling",
+      "revision": "b77a75ec40ee61dfd0891ee3ad0cbd6802b8f7a2",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 452,
+      "rejected": 248
+    },
+    {
+      "dataset": "nvidia/OpenCodeReasoning",
+      "subset": "split_0/split_0 (cc-by-4.0)",
+      "url": "https://huggingface.co/datasets/nvidia/OpenCodeReasoning",
+      "revision": "20a1ca19c0d050fe9057fc08339d6b370ec1c67a",
+      "license": "cc-by-4.0+cc-by-4.0",
+      "redistributable": true,
+      "accepted": 2364,
+      "rejected": 136
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/OpenThoughts3_1.2M_no_think_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 2332,
+      "rejected": 68
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "reliability_safety",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 2339,
+      "rejected": 11
+    },
+    {
+      "dataset": "HuggingFaceM4/the_cauldron",
+      "subset": "ai2d",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron",
+      "revision": "847a98a779b1652d65111daf20c972dfcd333605",
+      "license": "apache-2.0+cc-by-4.0",
+      "redistributable": true,
+      "accepted": 150,
+      "rejected": 0
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/multi_turn_reasoning_if_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 1112,
+      "rejected": 288
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Tulu 3 Persona MATH",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 426,
+      "rejected": 4
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "typeright_polish",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 663,
+      "rejected": 282
+    },
+    {
+      "dataset": "ai4bharat/indic-align",
+      "subset": "Dolly_T",
+      "url": "https://huggingface.co/datasets/ai4bharat/indic-align",
+      "revision": "032b6a9070e7f85f1a38e0506419f4590a20455a",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 449,
+      "rejected": 1
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_visual_puzzle",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 6,
+      "rejected": 64
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Dolci Instruct OpenThoughts3+ Science",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 318,
+      "rejected": 1
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Logic Puzzles",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 412,
+      "rejected": 85
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Aya",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 293,
+      "rejected": 0
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Tulu 3 Persona GSM",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 143,
+      "rejected": 1
+    },
+    {
+      "dataset": "HuggingFaceM4/the_cauldron",
+      "subset": "iconqa",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron",
+      "revision": "847a98a779b1652d65111daf20c972dfcd333605",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 223,
+      "rejected": 27
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "verified_reasoning",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 2022,
+      "rejected": 178
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smoltalk_systemchats_Qwen3_32B_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 698,
+      "rejected": 2
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "sympy_math_science",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 1085,
+      "rejected": 215
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/xlam_traces_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 798,
+      "rejected": 2
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "neuron_evidence",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 926,
+      "rejected": 19
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smoltalk_smollm3_smol_magpie_ultra_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 892,
+      "rejected": 8
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_geometric_shapes",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 16,
+      "rejected": 54
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Dolci Instruct Precise IF",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 410,
+      "rejected": 2
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "FLAN",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 270,
+      "rejected": 1
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/aya_dataset_Qwen3_32B_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 250,
+      "rejected": 0
+    },
+    {
+      "dataset": "HuggingFaceM4/the_cauldron",
+      "subset": "figureqa",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron",
+      "revision": "847a98a779b1652d65111daf20c972dfcd333605",
+      "license": "mit",
+      "redistributable": true,
+      "accepted": 146,
+      "rejected": 104
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "healthy_synthetic",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 630,
+      "rejected": 0
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "sandbox_verified_code",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 979,
+      "rejected": 110
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_invoice",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 70,
+      "rejected": 0
+    },
+    {
+      "dataset": "ai4bharat/indic-align",
+      "subset": "OpenAssistant_T",
+      "url": "https://huggingface.co/datasets/ai4bharat/indic-align",
+      "revision": "032b6a9070e7f85f1a38e0506419f4590a20455a",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 297,
+      "rejected": 53
+    },
+    {
+      "dataset": "ai4bharat/indic-align",
+      "subset": "WikiHow",
+      "url": "https://huggingface.co/datasets/ai4bharat/indic-align",
+      "revision": "032b6a9070e7f85f1a38e0506419f4590a20455a",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 216,
+      "rejected": 34
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smolagents_toolcalling_traces_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 283,
+      "rejected": 617
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "indic_multilingual",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 534,
+      "rejected": 16
+    },
+    {
+      "dataset": "ai4bharat/indic-align",
+      "subset": "Anudesh",
+      "url": "https://huggingface.co/datasets/ai4bharat/indic-align",
+      "revision": "032b6a9070e7f85f1a38e0506419f4590a20455a",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 184,
+      "rejected": 16
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smoltalk_multilingual8_Qwen3_32B_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 335,
+      "rejected": 15
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_pie_chart",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 17,
+      "rejected": 53
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Tulu 3 Persona Python",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 110,
+      "rejected": 1
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smoltalk_smollm3_smol_summarize_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 600,
+      "rejected": 0
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Dolci Instruct Python Algorithms",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 577,
+      "rejected": 6
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/Mixture_of_Thoughts_science_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 499,
+      "rejected": 1
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_ocr_document",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 25,
+      "rejected": 45
+    },
+    {
+      "dataset": "HuggingFaceM4/the_cauldron",
+      "subset": "vistext",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron",
+      "revision": "847a98a779b1652d65111daf20c972dfcd333605",
+      "license": "mit+cc-by-4.0",
+      "redistributable": true,
+      "accepted": 200,
+      "rejected": 0
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_receipt",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 70,
+      "rejected": 0
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_line_graph",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 70,
+      "rejected": 0
+    },
+    {
+      "dataset": "nvidia/OpenMathReasoning",
+      "subset": "tir",
+      "url": "https://huggingface.co/datasets/nvidia/OpenMathReasoning",
+      "revision": "d3d08664755704f422af97d43a7ff0ded4bd95df",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 114,
+      "rejected": 66
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_math_diagram",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 40,
+      "rejected": 30
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smoltalk_everyday_convs_reasoning_Qwen3_32B_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 133,
+      "rejected": 667
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/smoltalk_smollm3_everyday_conversations_no_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 141,
+      "rejected": 659
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "Tulu 3 Persona Algebra",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 61,
+      "rejected": 0
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "CoCoNot",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 30,
+      "rejected": 0
+    },
+    {
+      "dataset": "HuggingFaceM4/the_cauldron",
+      "subset": "dvqa",
+      "url": "https://huggingface.co/datasets/HuggingFaceM4/the_cauldron",
+      "revision": "847a98a779b1652d65111daf20c972dfcd333605",
+      "license": "cc-by-4.0",
+      "redistributable": true,
+      "accepted": 191,
+      "rejected": 9
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_bar_chart",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 68,
+      "rejected": 2
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "polyglot_and_bi_interfaces",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 11,
+      "rejected": 0
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_schedule",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 4,
+      "rejected": 66
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_table",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 56,
+      "rejected": 14
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_health_dashboard",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 70,
+      "rejected": 0
+    },
+    {
+      "dataset": "HuggingFaceTB/smoltalk2",
+      "subset": "SFT/OpenThoughts3_1.2M_think",
+      "url": "https://huggingface.co/datasets/HuggingFaceTB/smoltalk2",
+      "revision": "fc6cc2103c066455aade5d7fbb346039ae36ca5e",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 41,
+      "rejected": 1359
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_calendar",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 20,
+      "rejected": 50
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_app_ui",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 22,
+      "rejected": 48
+    },
+    {
+      "dataset": "BI Intelligence Dataset",
+      "subset": "synthetic_visual_comparison_image",
+      "url": "https://github.com/sidhrthmnn/BetterIntelligence",
+      "revision": "1.0",
+      "license": "apache-2.0",
+      "redistributable": true,
+      "accepted": 1,
+      "rejected": 69
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "OpenAssistant",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 13,
+      "rejected": 2
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "TableGPT",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 20,
+      "rejected": 0
+    },
+    {
+      "dataset": "allenai/Dolci-Instruct-SFT",
+      "subset": "SciRiff",
+      "url": "https://huggingface.co/datasets/allenai/Dolci-Instruct-SFT",
+      "revision": "bd3c8f3a9b2cc5a9682e44b96ddd0bb2ff027221",
+      "license": "odc-by-1.0",
+      "redistributable": false,
+      "accepted": 14,
+      "rejected": 0
+    }
+  ]
+}

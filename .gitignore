@@ -26,6 +26,17 @@ debug.keystore
 # Downloaded catalog weights stay local; legacy tracked weights still use Git LFS.
 /models/*.gguf
 /models/*.litertlm
+/models/BI-One/datasets/raw/
+/models/BI-One/datasets/processed/
+/models/BI-One/datasets/images/
+/models/BI-One/datasets/splits/
+/models/BI-One/checkpoints/
+/models/BI-One/artifacts/
+/models/BI-One/**/*.gguf
+/models/BI-One/**/*.safetensors
+/models/BI-One/**/*.parquet
+/models/BI-One/**/*.jsonl
+/models/BI-One/**/*.png
 __pycache__/
 *.pyc
 /rust-core/target/

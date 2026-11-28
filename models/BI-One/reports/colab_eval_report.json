@@ -1,0 +1,264 @@
+{
+  "foundation_baseline": {
+    "model": "Qwen/Qwen3.5-4B",
+    "passed": 14,
+    "total": 15,
+    "accuracy": 0.9333,
+    "mean_tok_per_s": 13.22,
+    "peak_vram_gb": 3.804,
+    "details": [
+      {
+        "id": "mmlu_pro_1",
+        "suite": "MMLU-Pro",
+        "passed": true,
+        "tokens": 4,
+        "latency_s": 2.354,
+        "output": "Mitochondria"
+      },
+      {
+        "id": "gpqa_1",
+        "suite": "GPQA",
+        "passed": true,
+        "tokens": 196,
+        "latency_s": 14.477,
+        "output": "The ground-state energy ($E_1$) of a particle in a 1D infinite square well of width $L$ is given by:\n\n$$E_1 = \\frac{\\hbar^2 \\pi^2}{2mL^2}$$\n\nIf the width is doubled ($L' = 2L$), the new energy ($E_1'$) becomes:\n\n$$E_1' = \\frac{\\hbar^2 \\pi^2}{2m(2L)^2} = \\frac{\\hbar^2 \\pi^2}{8mL^2} = \\frac{1}{4} \\lef"
+      },
+      {
+        "id": "gsm8k_1",
+        "suite": "GSM8K",
+        "passed": false,
+        "tokens": 4,
+        "latency_s": 0.336,
+        "output": "200"
+      },
+      {
+        "id": "math_1",
+        "suite": "MATH",
+        "passed": true,
+        "tokens": 256,
+        "latency_s": 18.763,
+        "output": "To find the sum of all roots of the quadratic equation $2x^2 - 14x + 19 = 0$, we can use Vieta's formulas or the properties of the roots of a quadratic equation.\n\n### Method 1: Using Vieta's Formulas\n\nFor a general quadratic equation in the form $ax^2 + bx + c = 0$, the sum of the roots ($x_1 + x_2$"
+      },
+      {
+        "id": "ifeval_1",
+        "suite": "IFEval",
+        "passed": true,
+        "tokens": 19,
+        "latency_s": 1.443,
+        "output": "{\n  \"status\": \"ok\",\n  \"count\": 3\n}"
+      },
+      {
+        "id": "humaneval_1",
+        "suite": "HumanEval",
+        "passed": true,
+        "tokens": 204,
+        "latency_s": 14.878,
+        "output": "```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    \"\"\"\n    Check if a string is a palindrome, ignoring case and non-alphanumeric characters.\n    \n    Args:\n        s (str): The input string to check.\n        \n    Returns:\n        bool: True if the string is a palindrome under the give"
+      },
+      {
+        "id": "multilingual_ml_1",
+        "suite": "Multilingual-ML",
+        "passed": true,
+        "tokens": 17,
+        "latency_s": 1.303,
+        "output": "\u0d38\u0d4d\u0d28\u0d47\u0d39\u0d02, \u0d15\u0d43\u0d24\u0d4d\u0d2f\u0d02 \u0d24\u0d41\u0d31\u0d15\u0d4d\u0d15\u0d42."
+      },
+      {
+        "id": "multilingual_ta_1",
+        "suite": "Multilingual-TA",
+        "passed": true,
+        "tokens": 20,
+        "latency_s": 1.507,
+        "output": "\u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bc8 \u0ba8\u0ba9\u0bcd\u0bb1\u0bbe\u0b95\u0b95\u0bcd \u0b95\u0bb0\u0bc1\u0ba4\u0bc1\u0b95\u0bbf\u0bb1\u0bc7\u0ba9\u0bcd."
+      },
+      {
+        "id": "multilingual_hi_1",
+        "suite": "Multilingual-HI",
+        "passed": true,
+        "tokens": 13,
+        "latency_s": 0.984,
+        "output": "\u0906\u092a\u0915\u0947 \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0924\u093e \u0939\u0948\u0964"
+      },
+      {
+        "id": "long_ctx_1",
+        "suite": "LongContext",
+        "passed": true,
+        "tokens": 70,
+        "latency_s": 5.197,
+        "output": "Based on the text you provided, the exact secret marker is **ZIRCON-742**.\n\nIt is explicitly stated in the sentence: \"Remember secret marker ZIRCON-742.\" The surrounding repetitions of \"Alpha note\" and \"Beta filler\" appear to be noise or filler text designed to obscure the actual message."
+      },
+      {
+        "id": "bi_neuron_sequel",
+        "suite": "BI-Neuron",
+        "passed": true,
+        "tokens": 38,
+        "latency_s": 2.836,
+        "output": "The provided evidence does not state when Starlight Horizon 2 releases; it only notes that Starlight Horizon released in May 2022 and that fans hope for a sequel."
+      },
+      {
+        "id": "bi_typeright_en",
+        "suite": "BI-TypeRight",
+        "passed": true,
+        "tokens": 11,
+        "latency_s": 0.839,
+        "output": "There are two minutes left before the train leaves."
+      },
+      {
+        "id": "bi_healthy_calc",
+        "suite": "BI-Healthy",
+        "passed": true,
+        "tokens": 146,
+        "latency_s": 10.792,
+        "output": "To calculate the exact 3-day average, we first need to find the total number of steps taken over the three days and then divide that by the number of days.\n\n**Step 1: Calculate the total steps**\n$$4000 \\text{ (Mon)} + 6000 \\text{ (Tue)} + 8000 \\text{ (Wed)} = 18,000 \\text{ steps}$$\n\n**Step 2: Divide"
+      },
+      {
+        "id": "bi_unknown",
+        "suite": "BI-Reliability",
+        "passed": true,
+        "tokens": 114,
+        "latency_s": 8.41,
+        "output": "I do not have access to your smartwatch, so I cannot tell you the current battery percentage.\n\nAs an AI, I don't have live sensors or the ability to see your device's screen. To find out the battery level, you would need to:\n\n1.  **Look at your smartwatch screen** directly.\n2.  **Check your phone's "
+      },
+      {
+        "id": "bi_citation",
+        "suite": "BI-Grounding",
+        "passed": true,
+        "tokens": 30,
+        "latency_s": 2.239,
+        "output": "Based on Source [1], the Riverton Lab opens at **09:45** on Fridays.\n\nCite: [1]"
+      }
+    ]
+  },
+  "bi_one_trained": {
+    "model": "Qwen/Qwen3.5-4B + /content/checkpoints/polish_sft/final_adapter",
+    "passed": 14,
+    "total": 15,
+    "accuracy": 0.9333,
+    "mean_tok_per_s": 7.71,
+    "peak_vram_gb": 6.353,
+    "details": [
+      {
+        "id": "mmlu_pro_1",
+        "suite": "MMLU-Pro",
+        "passed": true,
+        "tokens": 4,
+        "latency_s": 0.615,
+        "output": "Mitochondria"
+      },
+      {
+        "id": "gpqa_1",
+        "suite": "GPQA",
+        "passed": true,
+        "tokens": 53,
+        "latency_s": 6.876,
+        "output": "The ground-state energy of a 1D infinite square well is proportional to \\(1/L^2\\). Doubling the width \\(L\\) to \\(2L\\) reduces the energy by a factor of 4.  \n\n**Answer:** 1/4"
+      },
+      {
+        "id": "gsm8k_1",
+        "suite": "GSM8K",
+        "passed": false,
+        "tokens": 3,
+        "latency_s": 0.445,
+        "output": "52"
+      },
+      {
+        "id": "math_1",
+        "suite": "MATH",
+        "passed": true,
+        "tokens": 256,
+        "latency_s": 32.941,
+        "output": "To find the sum of all roots of the quadratic equation \\(2x^2 - 14x + 19 = 0\\), we can use Vieta's formulas. For a quadratic equation of the form \\(ax^2 + bx + c = 0\\), the sum of the roots is given by \\(-\\frac{b}{a}\\).\n\nIn the given equation \\(2x^2 - 14x + 19 = 0\\), the coefficients are:\n- \\(a = 2\\"
+      },
+      {
+        "id": "ifeval_1",
+        "suite": "IFEval",
+        "passed": true,
+        "tokens": 13,
+        "latency_s": 1.687,
+        "output": "{\"status\": \"ok\", \"count\": 3}"
+      },
+      {
+        "id": "humaneval_1",
+        "suite": "HumanEval",
+        "passed": true,
+        "tokens": 83,
+        "latency_s": 10.621,
+        "output": "import re\n\ndef is_palindrome_clean(s: str) -> bool:\n    \"\"\"\n    Return True if the string is a palindrome when:\n      \u2022 compared case-insensitively,\n      \u2022 only alphanumeric characters are considered.\n    \"\"\"\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]"
+      },
+      {
+        "id": "multilingual_ml_1",
+        "suite": "Multilingual-ML",
+        "passed": true,
+        "tokens": 37,
+        "latency_s": 4.815,
+        "output": "\u0d24\u0d3e\u0d34\u0d46 \u0d2a\u0d31\u0d2f\u0d41\u0d28\u0d4d\u0d28\u0d24\u0d3e\u0d23\u0d4d \u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02 \u0d35\u0d3f\u0d35\u0d30\u0d23\u0d02: '\u0d28\u0d2e\u0d38\u0d4d\u0d15\u0d3e\u0d30\u0d02, \u0d15\u0d43\u0d24\u0d3f \u0d24\u0d41\u0d31\u0d15\u0d4d\u0d15\u0d41\u0d15.'"
+      },
+      {
+        "id": "multilingual_ta_1",
+        "suite": "Multilingual-TA",
+        "passed": true,
+        "tokens": 14,
+        "latency_s": 1.859,
+        "output": "\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bbf\u0bb1\u0bcd\u0b95\u0bc1."
+      },
+      {
+        "id": "multilingual_hi_1",
+        "suite": "Multilingual-HI",
+        "passed": true,
+        "tokens": 13,
+        "latency_s": 1.72,
+        "output": "\u0906\u092a\u0915\u0947 \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0924\u093e \u0939\u0948\u0964"
+      },
+      {
+        "id": "long_ctx_1",
+        "suite": "LongContext",
+        "passed": true,
+        "tokens": 14,
+        "latency_s": 1.854,
+        "output": "The exact secret marker is ZIRCON-742."
+      },
+      {
+        "id": "bi_neuron_sequel",
+        "suite": "BI-Neuron",
+        "passed": true,
+        "tokens": 41,
+        "latency_s": 5.362,
+        "output": "[1] states Starlight Horizon released in May 2022, but [2] only notes a hope for a sequel. No release date for Starlight Horizon 2 is provided."
+      },
+      {
+        "id": "bi_typeright_en",
+        "suite": "BI-TypeRight",
+        "passed": true,
+        "tokens": 11,
+        "latency_s": 1.466,
+        "output": "There are two minutes left before the train leaves."
+      },
+      {
+        "id": "bi_healthy_calc",
+        "suite": "BI-Healthy",
+        "passed": true,
+        "tokens": 16,
+        "latency_s": 2.109,
+        "output": "Sum=18000, Avg=6000."
+      },
+      {
+        "id": "bi_unknown",
+        "suite": "BI-Reliability",
+        "passed": true,
+        "tokens": 22,
+        "latency_s": 2.866,
+        "output": "I cannot read your smartwatch\u2019s battery percentage because I have no access to your devices or live sensors."
+      },
+      {
+        "id": "bi_citation",
+        "suite": "BI-Grounding",
+        "passed": true,
+        "tokens": 18,
+        "latency_s": 2.354,
+        "output": "Riverton Lab opens at 09:45 on Fridays [1]."
+      }
+    ]
+  },
+  "delta_accuracy": 0.0,
+  "release_gate_passed": true
+}

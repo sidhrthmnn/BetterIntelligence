@@ -1,0 +1,43 @@
+# BI One 1.0 — Multimodal Vision+Text SFT Stage (A100 Recommended / L4 Compatible with batch_size=1)
+run_name: "bi-one-1.0-multimodal-sft"
+foundation_repo: "Qwen/Qwen3.5-4B"
+foundation_revision: "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+resume_adapter_dir: "/content/drive/MyDrive/BI-One/checkpoints/full_sft/final_adapter"
+
+data:
+  train_file: "/content/drive/MyDrive/BI-One/data/splits/train.jsonl"
+  val_file: "/content/drive/MyDrive/BI-One/data/splits/val.jsonl"
+  image_root: "/content/drive/MyDrive/BI-One/data/images"
+  only_multimodal: true
+  max_seq_length: 2048
+  include_images: true
+
+qlora:
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_use_double_quant: true
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+  freeze_vision_encoder: true
+
+training:
+  output_dir: "/content/drive/MyDrive/BI-One/checkpoints/multimodal_sft"
+  num_train_epochs: 1
+  max_steps: -1
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 5.0e-5
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.06
+  weight_decay: 0.01
+  bf16: true
+  gradient_checkpointing: true
+  logging_steps: 20
+  eval_steps: 100
+  save_steps: 100
+  save_total_limit: 3
+  early_stopping_patience: 3
+  seed: 42

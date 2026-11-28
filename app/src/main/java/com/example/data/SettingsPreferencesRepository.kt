@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.engine.SupportedEngine
 import com.example.engine.GenerationParams
+import com.example.engine.ReasoningProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -38,6 +39,7 @@ class SettingsPreferencesRepository(private val context: Context) {
         private val KEY_PRIMARY_MODEL_ID = stringPreferencesKey("primary_model_id")
         private val KEY_SECONDARY_MODEL_ID = stringPreferencesKey("secondary_model_id")
         private val KEY_AUTO_RAM_FALLBACK = stringPreferencesKey("auto_ram_fallback")
+        private val KEY_REASONING_PROFILE = stringPreferencesKey("reasoning_profile")
         internal fun webConsentAccepted(allowed: String?, consent: String?) = allowed == "true" && consent == "6"
     }
 
@@ -83,6 +85,13 @@ class SettingsPreferencesRepository(private val context: Context) {
     val primaryModelId: Flow<Long?> = preferences.map { it[KEY_PRIMARY_MODEL_ID]?.toLongOrNull() }
     val secondaryModelId: Flow<Long?> = preferences.map { it[KEY_SECONDARY_MODEL_ID]?.toLongOrNull() }
     val autoRamFallback: Flow<Boolean> = preferences.map { it[KEY_AUTO_RAM_FALLBACK]?.toBooleanStrictOrNull() ?: true }
+    val reasoningProfile: Flow<ReasoningProfile> = preferences.map { values ->
+        runCatching { ReasoningProfile.valueOf(values[KEY_REASONING_PROFILE] ?: ReasoningProfile.BALANCED.name) }
+            .getOrDefault(ReasoningProfile.BALANCED)
+    }
+    suspend fun saveReasoningProfile(profile: ReasoningProfile) {
+        context.dataStore.edit { it[KEY_REASONING_PROFILE] = profile.name }
+    }
     val generationPreferences = preferences.map { values ->
         val context = (values[KEY_CONTEXT]?.toIntOrNull() ?: 2048).coerceIn(512, 2048)
         GenerationParams(contextSize = context, maxTokens = (values[KEY_OUTPUT]?.toIntOrNull() ?: 256).coerceIn(64, context / 2),

@@ -1,0 +1,115 @@
+{
+  "generated_at": "2026-11-28T16:10:42.760180+00:00",
+  "raw_candidates": 37430,
+  "accepted_after_qa_dedup": 31546,
+  "rejected_count": 5884,
+  "rejection_breakdown": {
+    "pii_pattern_detected": 759,
+    "exceeds_max_tokens": 1156,
+    "stub_or_placeholder_user_prompt": 1337,
+    "unclosed_think_block": 852,
+    "exact_duplicate": 1145,
+    "low_quality_boilerplate": 18,
+    "near_duplicate": 601,
+    "invalid_encoding_or_empty": 15,
+    "secret_detected": 1
+  },
+  "final_pool_count": 28150,
+  "splits": {
+    "train": 25000,
+    "val": 1575,
+    "test": 1575,
+    "train_redistributable": 21619,
+    "group_leakage_count": 0
+  },
+  "train_total_tokens_qwen35": 15487080,
+  "categories": {
+    "advanced_reasoning": {
+      "target_train": 5000,
+      "train": 5000,
+      "val": 300,
+      "test": 300,
+      "avg_tokens": 894.9
+    },
+    "general_intelligence": {
+      "target_train": 4000,
+      "train": 4000,
+      "val": 250,
+      "test": 250,
+      "avg_tokens": 738.3
+    },
+    "programming": {
+      "target_train": 3000,
+      "train": 3000,
+      "val": 200,
+      "test": 200,
+      "avg_tokens": 571.6
+    },
+    "mathematics_science": {
+      "target_train": 3000,
+      "train": 3000,
+      "val": 200,
+      "test": 200,
+      "avg_tokens": 1182.6
+    },
+    "function_tool_calling": {
+      "target_train": 2500,
+      "train": 2500,
+      "val": 150,
+      "test": 150,
+      "avg_tokens": 667.2
+    },
+    "bi_application_tasks": {
+      "target_train": 2500,
+      "train": 2500,
+      "val": 150,
+      "test": 150,
+      "avg_tokens": 226.4
+    },
+    "multilingual_intelligence": {
+      "target_train": 1500,
+      "train": 1500,
+      "val": 100,
+      "test": 100,
+      "avg_tokens": 698.2
+    },
+    "visual_reasoning": {
+      "target_train": 1500,
+      "train": 1500,
+      "val": 100,
+      "test": 100,
+      "avg_tokens": 72.7
+    },
+    "reliability_uncertainty": {
+      "target_train": 2000,
+      "train": 2000,
+      "val": 125,
+      "test": 125,
+      "avg_tokens": 94.2
+    }
+  },
+  "sources": {
+    "BI Intelligence Dataset": 11791,
+    "allenai/Dolci-Instruct-SFT": 3097,
+    "HuggingFaceTB/smoltalk2": 7068,
+    "allenai/tulu-3-sft-mixture": 668,
+    "nvidia/OpenCodeReasoning": 1723,
+    "nvidia/OpenMathReasoning": 1512,
+    "ai4bharat/indic-align": 1146,
+    "HuggingFaceM4/the_cauldron": 1145
+  },
+  "languages": {
+    "en": 26415,
+    "hi": 463,
+    "ta": 457,
+    "ml": 470,
+    "ml-en": 141,
+    "en-in": 184,
+    "multilingual": 20
+  },
+  "reasoning_modes": {
+    "deep": 11744,
+    "balanced": 15788,
+    "fast": 618
+  }
+}

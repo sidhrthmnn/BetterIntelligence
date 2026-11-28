@@ -1,0 +1,26 @@
+# BI One 1.0 Single-Model Reasoning Profiles (FAST / BALANCED / DEEP)
+profiles:
+  FAST:
+    description: "Short edits, TypeRight proofreading, simple questions, text prediction."
+    enable_thinking: false
+    temperature: 0.3
+    top_p: 0.9
+    top_k: 20
+    max_tokens: 256
+    preferred_context: 2048
+  BALANCED:
+    description: "General conversation, summarization, everyday instruction following, Neuron synthesis."
+    enable_thinking: false
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 40
+    max_tokens: 512
+    preferred_context: 4096
+  DEEP:
+    description: "Complex reasoning, math, coding, multi-step planning, contradictory evidence analysis."
+    enable_thinking: true
+    temperature: 0.6
+    top_p: 0.95
+    top_k: 20
+    max_tokens: 1024
+    preferred_context: 8192

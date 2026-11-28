@@ -256,6 +256,14 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     private val _generationParams = MutableStateFlow(GenerationParams(contextSize = 2048, maxTokens = 256))
     val generationParams: StateFlow<GenerationParams> = _generationParams.asStateFlow()
 
+    private val _reasoningProfile = MutableStateFlow(com.example.engine.ReasoningProfile.BALANCED)
+    val reasoningProfile: StateFlow<com.example.engine.ReasoningProfile> = _reasoningProfile.asStateFlow()
+
+    fun setReasoningProfile(profile: com.example.engine.ReasoningProfile) {
+        _reasoningProfile.value = profile
+        viewModelScope.launch { repository.preferencesRepository.saveReasoningProfile(profile) }
+    }
+
     // Engine Manager state: llama.cpp (GGUF) vs LiteRT (TFLite)
     val selectedEngine: StateFlow<SupportedEngine> = repository.engineManager.selectedEngineType
     val processingMode = repository.engine.hardware.mode
@@ -330,6 +338,9 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         viewModelScope.launch { repository.preferencesRepository.generationPreferences.collect { _generationParams.value = it } }
         viewModelScope.launch {
             repository.preferencesRepository.darkThemeFlow.collect { _isDarkTheme.value = it }
+        }
+        viewModelScope.launch {
+            repository.preferencesRepository.reasoningProfile.collect { _reasoningProfile.value = it }
         }
         viewModelScope.launch {
             repository.awaitModelInitialization()

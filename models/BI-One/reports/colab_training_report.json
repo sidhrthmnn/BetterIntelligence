@@ -1,0 +1,35 @@
+{
+  "full_text_sft": {
+    "run_name": "bi-one-1.0-full-sft-a100",
+    "backend": "transformers+peft+trl",
+    "gpu": "NVIDIA A100-SXM4-40GB",
+    "peak_vram_gb": 17.568,
+    "elapsed_seconds": 15842.03,
+    "train_samples": 23500,
+    "val_samples": 400,
+    "train_metrics": {
+      "train_runtime": 15712.2167,
+      "train_samples_per_second": 1.496,
+      "train_steps_per_second": 0.093,
+      "total_flos": 9.313200598366618e+17,
+      "train_loss": 0.6376382296713459,
+      "epoch": 1.0
+    },
+    "eval_metrics": {
+      "eval_loss": 0.7182260751724243,
+      "eval_runtime": 52.5184,
+      "eval_samples_per_second": 7.616,
+      "eval_steps_per_second": 0.952,
+      "eval_entropy": 0.7204141318798065,
+      "eval_mean_token_accuracy": 0.7941512429714203,
+      "eval_num_tokens": 15424063.0,
+      "epoch": 1.0
+    },
+    "final_adapter_dir": "/content/checkpoints/full_sft/final_adapter"
+  },
+  "multimodal_sft": {
+    "skipped_or_failed_rc": 1,
+    "fallback_adapter": "/content/checkpoints/full_sft/final_adapter"
+  },
+  "final_adapter_dir": "/content/checkpoints/full_sft/final_adapter"
+}

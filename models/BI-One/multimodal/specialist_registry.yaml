@@ -1,0 +1,36 @@
+# BI One Multimodal & Specialist Media Extensions Registry
+# Principle: Native text+image understanding in BI One 1.0; load specialist media models only on demand and unload when idle.
+
+implemented_in_v1_0:
+  text_and_reasoning:
+    model: "BI-One-1.0 (Qwen3.5-4B backbone)"
+    status: "Implemented in training & GGUF export"
+  native_vision_understanding:
+    model: "BI-One-1.0 Vision Encoder + mmproj-BI-One-1.0-F16.gguf"
+    capabilities: ["OCR", "charts", "tables", "documents", "visual_reasoning", "ui_screenshots"]
+    status: "Trained in multimodal SFT stage; requires mmproj runtime support in BI client before enabling on Android"
+
+researched_specialist_extensions_roadmap:
+  speech_recognition_asr:
+    candidate: "openai/whisper-small"
+    license: "mit"
+    approx_ram_mb: 350
+    status: "Planned specialist extension (not bundled in BI One 1.0 APK)"
+  text_to_speech:
+    candidate: "hexgrad/Kokoro-82M"
+    license: "apache-2.0"
+    approx_ram_mb: 250
+    status: "Planned specialist extension (not bundled in BI One 1.0 APK)"
+  semantic_embeddings:
+    candidate: "BAAI/bge-small-en-v1.5 (GGUF)"
+    license: "mit"
+    approx_ram_mb: 95
+    status: "Verified optional BERT GGUF passage encoder already supported by Better Intelligence LocalEmbeddingRanker"
+  mobile_image_generation:
+    candidate: "black-forest-labs / SDXS-512-0.9 / Mobile Diffusion (requires NPU/OpenCL validation)"
+    license: "apache-2.0 / creative-ml"
+    approx_ram_mb: 1600
+    status: "Future specialist module (explicitly NOT claimed as active in BI One 1.0)"
+  video_understanding:
+    candidate: "BI-One-1.0 sampled keyframes"
+    status: "Architecture supports frame sequences; desktop/high-RAM only in future release"

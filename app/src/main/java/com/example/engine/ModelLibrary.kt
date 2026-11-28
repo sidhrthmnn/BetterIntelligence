@@ -3,6 +3,18 @@ package com.example.engine
 import android.content.Context
 import com.example.data.ModelEntity
 import org.json.JSONArray
+import org.json.JSONObject
+
+data class BiModelMetadata(
+    val developer: String,
+    val version: String,
+    val releaseStatus: String,
+    val supportedEngines: List<String>,
+    val benchmarkSummary: String,
+    val reasoningProfiles: List<String>,
+    val isBiModel: Boolean,
+    val isPrimaryModel: Boolean = false
+)
 
 object ModelLibrary {
     private val shapes = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
@@ -15,6 +27,34 @@ object ModelLibrary {
     private val categories = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val manualModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val featuredModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val biMetadata = java.util.concurrent.ConcurrentHashMap<String, BiModelMetadata>()
+    private val primaryModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun isBiModel(model: ModelEntity): Boolean =
+        model.sha256Checksum?.let { biMetadata[it]?.isBiModel == true } == true ||
+            model.filename.startsWith("BI-One-", ignoreCase = true)
+    fun isPrimaryModel(model: ModelEntity): Boolean =
+        model.sha256Checksum?.let { it in primaryModels || biMetadata[it]?.isPrimaryModel == true } == true
+    fun metadata(model: ModelEntity): BiModelMetadata? =
+        model.sha256Checksum?.let(biMetadata::get)
+    internal fun parseCatalogEntryMetadata(item: JSONObject): BiModelMetadata? {
+        val isBi = item.optBoolean("isBiModel", false) ||
+            item.optString("developer").equals("Have an Idea", ignoreCase = true)
+        if (!isBi) return null
+        fun strList(key: String): List<String> {
+            val arr = item.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        }
+        return BiModelMetadata(
+            developer = item.optString("developer", "Have an Idea"),
+            version = item.optString("version", "1.0"),
+            releaseStatus = item.optString("releaseStatus", "EXPERIMENTAL"),
+            supportedEngines = strList("supportedEngines").ifEmpty { listOf("llama.cpp (CPU/Vulkan)") },
+            benchmarkSummary = item.optString("benchmarkSummary", ""),
+            reasoningProfiles = strList("reasoningProfiles").ifEmpty { listOf("FAST", "BALANCED", "DEEP") },
+            isBiModel = true,
+            isPrimaryModel = item.optBoolean("isPrimaryModel", false)
+        )
+    }
     fun visibleInLibrary(model: ModelEntity): Boolean = model.sha256Checksum?.let(featuredModels::contains) == true
     fun automaticUseAllowed(model: ModelEntity): Boolean = model.sha256Checksum?.let(manualModels::contains) != true &&
         !model.architecture.contains("bert", true) && !model.architecture.contains("embedding", true)
@@ -67,6 +107,7 @@ object ModelLibrary {
 
     private fun readAsset(context: Context, asset: String, primary: Boolean): List<ModelEntity> {
         val list = JSONArray(context.assets.open(asset).bufferedReader().use { it.readText() })
+        val hasExplicitPrimary = primary && (0 until list.length()).any { list.getJSONObject(it).optBoolean("isPrimaryModel", false) }
         return (0 until list.length()).map { index ->
             val item = list.getJSONObject(index)
             if (item.has("textWeightsBytes")) textWeights[item.getString("filename")] = item.getLong("textWeightsBytes")
@@ -81,6 +122,9 @@ object ModelLibrary {
                 val sha = item.getString("sha256")
                 if (item.optBoolean("manualOnly")) manualModels.add(sha) else manualModels.remove(sha)
                 if (item.optBoolean("featured")) featuredModels.add(sha) else featuredModels.remove(sha)
+                val meta = parseCatalogEntryMetadata(item)
+                if (meta != null) biMetadata[sha] = meta else biMetadata.remove(sha)
+                if (item.optBoolean("isPrimaryModel", false)) primaryModels.add(sha) else primaryModels.remove(sha)
             }
             if (item.getString("filename").endsWith(".litertlm") && !item.optBoolean("dynamicContext", false))
                 fixedContexts[item.getString("sha256")] = item.optInt("runtimeMaxContext", 0).takeIf { it > 0 } ?: 2048
@@ -90,12 +134,13 @@ object ModelLibrary {
                 fileSizeMb = (item.getLong("bytes") + 1048575) / 1048576,
                 ramRequiredMb = item.getInt("ramMb"), isInstalled = false, isActive = false, isCustom = false,
                 description = item.getString("description") + " License: ${item.getString("license")}. Memory is an estimate.",
-                capabilities = if (item.getString("architecture") == "bert") "Embeddings" else "Chat, Text editing, Summarization",
+                capabilities = item.optString("capabilities").takeIf { it.isNotBlank() }
+                    ?: if (item.getString("architecture") == "bert") "Embeddings" else "Chat, Text editing, Summarization",
                 downloadUrl = item.getString("url"),
                 huggingFaceRepo = item.getString("repo"), sha256Checksum = item.getString("sha256"),
                 versionTag = item.getString("revision"), speedScoreTokSec = 0f,
                 recommendedTier = item.getString("tier"),
-                isBaseModel = primary && index == 0)
+                isBaseModel = primary && if (hasExplicitPrimary) item.optBoolean("isPrimaryModel", false) else index == 0)
         }
     }
 
@@ -141,8 +186,11 @@ object ModelLibrary {
     fun recommend(models: List<ModelEntity>, profile: HardwareProfile): ModelRecommendation? {
         val selected = models.filter { (it.isInstalled || visibleInLibrary(it)) && !it.isCustom &&
             automaticUseAllowed(it) && category(it) != "EXPERIMENTAL" && fits(it, profile) }
-            .minWithOrNull(compareBy<ModelEntity> { when (category(it)) { "BALANCED" -> 0; "FAST" -> 1; "ADVANCED" -> 2; else -> 3 } }
-                .thenBy { it.fileSizeMb }) ?: return null
+            .minWithOrNull(
+                compareBy<ModelEntity> { if (isPrimaryModel(it)) 0 else 1 }
+                    .thenBy { when (category(it)) { "BALANCED" -> 0; "FAST" -> 1; "ADVANCED" -> 2; else -> 3 } }
+                    .thenBy { it.fileSizeMb }
+            ) ?: return null
         return ModelRecommendation(selected.name, selected.filename, selected.quantization, 0f,
             profile.safeModelRamLimitMb - memoryEstimate(selected).totalMb,
             (memoryEstimate(selected).totalMb * 100L / profile.availableRamMb.coerceAtLeast(1)).toInt(),

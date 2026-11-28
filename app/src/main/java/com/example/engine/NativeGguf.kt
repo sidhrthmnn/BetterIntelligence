@@ -29,9 +29,14 @@ internal object NativeGguf {
     external fun embedText(file: ByteArray, texts: Array<ByteArray>): FloatArray?
     external fun release()
     external fun countTokens(text: ByteArray): Int
-    external fun generate(prompt: ByteArray, systemPrompt: ByteArray, observer: NativeObserver, maxTokens: Int, threads: Int,
-                          contextSize: Int, temperature: Float, topP: Float, topK: Int, timeoutMs: Int,
-                          historyRoles: Array<ByteArray>, historyContents: Array<ByteArray>): ByteArray
+    fun generate(prompt: ByteArray, systemPrompt: ByteArray, observer: NativeObserver, maxTokens: Int, threads: Int,
+                 contextSize: Int, temperature: Float, topP: Float, topK: Int, timeoutMs: Int,
+                 historyRoles: Array<ByteArray>, historyContents: Array<ByteArray>): ByteArray =
+        generateWithThinking(prompt, systemPrompt, observer, maxTokens, threads, contextSize, temperature,
+            topP, topK, timeoutMs, historyRoles, historyContents, false)
+    external fun generateWithThinking(prompt: ByteArray, systemPrompt: ByteArray, observer: NativeObserver, maxTokens: Int, threads: Int,
+                                      contextSize: Int, temperature: Float, topP: Float, topK: Int, timeoutMs: Int,
+                                      historyRoles: Array<ByteArray>, historyContents: Array<ByteArray>, enableThinking: Boolean): ByteArray
 }
 
 /** Injectable boundary for testing failure recovery without pretending to execute hardware. */
@@ -52,9 +57,10 @@ internal object JniGgufRuntime : GgufRuntime {
     }
     override fun release() = NativeGguf.release()
     override fun generate(prompt: String, system: String, observer: NativeObserver, params: GenerationParams, timeoutMs: Int): String =
-        NativeGguf.generate(prompt.toByteArray(Charsets.UTF_8), system.toByteArray(Charsets.UTF_8), observer,
+        NativeGguf.generateWithThinking(prompt.toByteArray(Charsets.UTF_8), system.toByteArray(Charsets.UTF_8), observer,
             params.maxTokens.coerceIn(1, 1024), params.threads.coerceIn(1, 8), params.contextSize.coerceIn(512, 4096),
             params.temperature.coerceIn(0f, 2f), params.topP.coerceIn(0.1f, 1f), params.topK.coerceIn(1, 100), timeoutMs,
             params.history.map { it.role.toByteArray(Charsets.UTF_8) }.toTypedArray(),
-            params.history.map { it.content.toByteArray(Charsets.UTF_8) }.toTypedArray()).toString(Charsets.UTF_8)
+            params.history.map { it.content.toByteArray(Charsets.UTF_8) }.toTypedArray(),
+            params.enableThinking).toString(Charsets.UTF_8)
 }
