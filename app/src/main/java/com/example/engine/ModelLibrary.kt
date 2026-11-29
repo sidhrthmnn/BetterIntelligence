@@ -23,6 +23,7 @@ object ModelLibrary {
     private val identityWeights = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val fixedContexts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val runtimeContexts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val gpuMemoryFloors = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val runtimeMemoryFloors = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val categories = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val manualModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -79,8 +80,13 @@ object ModelLibrary {
         return read(context).firstOrNull(::matches) ?: readAsset(context, "model-research.json", false).firstOrNull(::matches)
     }
 
+    fun hasCalibratedGpuMemory(model: ModelEntity): Boolean =
+        model.sha256Checksum?.let(gpuMemoryFloors::containsKey) == true
+
     fun liteRtGpuRestriction(sha256: String): String = when (sha256) {
         com.example.tasks.TaskModels.LFM_VISION -> "This LFM vision package has been validated on CPU."
+        "25447e2550082aed6145bbc755ec4da5d535f98f6a0c386865fdae2ccb88aed1" ->
+            "This Qwen 3.5 0.8B export exceeded the tested device's safe GPU memory. CPU remains available."
         "fa4ac3259404567c7f82533746549eed94e2e1c8222095706c63cce17653c68a" ->
             "Qwen 3.5 2B uses CPU to avoid a long first-time OpenCL initialization."
         // This exact mobile export's publisher reports a Qualcomm GPU hard reboot.
@@ -116,6 +122,7 @@ object ModelLibrary {
             if (item.has("textWeightsBytes")) identityWeights[item.getString("sha256")] = item.getLong("textWeightsBytes")
             item.optInt("runtimeMaxContext", 0).takeIf { it > 0 }?.let { runtimeContexts[item.getString("sha256")] = it }
             item.optLong("runtimeMemoryFloorMb", 0).takeIf { it > 0 }?.let { runtimeMemoryFloors[item.getString("sha256")] = it }
+            item.optLong("gpuMemoryFloorMb", 0).takeIf { it > 0 }?.let { gpuMemoryFloors[item.getString("sha256")] = it }
             if (primary) item.optString("recommendedMode").takeIf { it in setOf("FAST", "BALANCED", "ADVANCED", "EXPERIMENTAL") }
                 ?.let { categories[item.getString("sha256")] = it }
             if (primary) {
@@ -166,10 +173,13 @@ object ModelLibrary {
             shape?.first ?: 524288L, gpuLayers, shape?.second ?: 0)
         // Some LiteRT CPU exports expand compressed tensors. Keep this explicit
         // runtime allowance separate from actual download/weight bytes and KV.
-        val floor = identity?.let(runtimeMemoryFloors::get) ?: 0L
+        // An explicitly calibrated GPU floor includes shared driver allocations.
+        // Otherwise retain the CPU floor and the normal additional offload allowance.
+        val gpuFloor = identity?.let(gpuMemoryFloors::get)?.takeIf { liteRt && gpuLayers > 0 }
+        val minimum = gpuFloor ?: ((identity?.let(runtimeMemoryFloors::get) ?: 0L) + estimate.gpuOverheadMb)
         val precisionHeadroom = if (liteRt && gpuLayers > 0 && identity?.let(::liteRtFloat32Gpu) == true) estimate.kvMb + 128 else 0
         return estimate.copy(gpuOverheadMb = estimate.gpuOverheadMb + precisionHeadroom, overheadMb = estimate.overheadMb +
-            (floor + estimate.gpuOverheadMb - estimate.totalMb).coerceAtLeast(0))
+            (minimum - estimate.totalMb).coerceAtLeast(0))
     }
 
     fun incompatibilityReason(model: ModelEntity, profile: HardwareProfile, context: Int = 2048): String? = when {

@@ -501,29 +501,45 @@ class AiCoreRepository(
         return ranked + order
     }
 
+    private fun textContextOptions(model: ModelEntity, requestedContext: Int): List<Int> =
+        listOf(requestedContext, 1024, 512).filter { it <= requestedContext }
+            .map { ModelLibrary.configuredContext(model, it) }.distinct()
+
     internal suspend fun selectTaskTextModel(pkg: String, type: TaskType, preferred: Long?,
-        configuration: CapabilitySettings, requestedContext: Int, onLoading: (ModelEntity) -> Unit): ModelEntity {
+        configuration: CapabilitySettings, requestedContext: Int, onLoading: (ModelEntity) -> Unit): Pair<ModelEntity, Int> {
         val ranked = orderedTaskModels(type, pkg, preferred, true, configuration)
         if (ranked.isEmpty()) throw TaskFailure("MODEL_REQUIRED", "Download and configure a model in Better Intelligence")
         return resolutionLock.withLock {
             var lastFailure: Exception? = null
             val cap = taskSettings.resourcePolicy.value.maxMemoryMb
+            val raw = HardwareAnalyzer.analyze(appContext)
+            _hardwareProfile.value = raw
             for (candidate in ranked.take(4)) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val estimate = ModelLibrary.memoryEstimate(candidate, ModelLibrary.configuredContext(candidate, requestedContext)).totalMb
-                if (cap > 0 && estimate > cap) continue
+                val warm = engine.isReady() && modelDao.getActiveModel().first()?.id == candidate.id
+                val available = (raw.availableRamMb + engine.releasableGpuWeightsMb()).coerceAtMost(raw.totalRamMb)
+                val ram = ModelMemoryPlanner.budget(raw.totalRamMb, available)
+                val contextSize = textContextOptions(candidate, requestedContext).firstOrNull { context ->
+                    val effective = if (warm) engine.requestContextLimit(context) else context
+                    val cpuEstimate = ModelLibrary.memoryEstimate(candidate, effective).totalMb
+                    val gpuEstimate = if (warm) null else candidate.localFilePath?.let {
+                        engine.cachedGpuAdmissionMb(candidate, File(it), effective, configuration.backend)
+                    }
+                    val estimate = minOf(cpuEstimate, gpuEstimate ?: Long.MAX_VALUE)
+                    (cap == 0 || estimate <= cap) && (warm || !raw.isLowMemory && estimate <= ram)
+                } ?: continue
                 try {
-                    if (!engine.isReady() || modelDao.getActiveModel().first()?.id != candidate.id) {
+                    if (!warm) {
                         onLoading(candidate)
-                        activateModel(candidate, contextOverride = requestedContext,
+                        activateModel(candidate, contextOverride = contextSize,
                             processingOverride = configuration.backend.takeUnless { it == com.example.engine.ProcessingMode.AUTO })
                         clientPreparation.invalidate()
                     }
-                    return@withLock candidate
+                    return@withLock candidate to engine.requestContextLimit(contextSize)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { lastFailure = e }
             }
-            throw TaskFailure("RESOURCE_LIMIT", if (lastFailure == null) "Models exceed the configured memory limit"
+            throw TaskFailure("RESOURCE_LIMIT", if (lastFailure == null) "No configured model fits the available memory. Close other apps or choose a smaller model."
                 else "No configured model could load safely. Check available memory, model terms and backend settings.")
         }
     }
@@ -577,9 +593,15 @@ class AiCoreRepository(
                 val adjusted = profile.copy(availableRamMb = available,
                     safeModelRamLimitMb = ModelMemoryPlanner.budget(profile.totalRamMb, available))
                 val liteRt = model.filename.endsWith(".litertlm", true)
-                val requestedContext = contextOverride ?: preferencesRepository.generationPreferences.first().contextSize
-                ModelLibrary.incompatibilityReason(model, adjusted, if (liteRt) minOf(requestedContext, model.contextLength) else 512)?.let { error(it) }
-                val result = if (liteRt) engine.loadLiteRt(file, model.name, model.sha256Checksum.orEmpty(), model.quantization, requestedContext, processingOverride)
+                val requested = contextOverride ?: preferencesRepository.generationPreferences.first().contextSize
+                val options = if (liteRt && contextOverride == null) textContextOptions(model, requested) else listOf(requested)
+                var loadReason: String? = null
+                val loadContext = options.firstOrNull { size ->
+                    loadReason = ModelLibrary.incompatibilityReason(model, adjusted, if (liteRt) minOf(size, model.contextLength) else 512)
+                    loadReason == null || (adjusted.cpuAbi in setOf("arm64-v8a", "x86_64") &&
+                        engine.cachedGpuAdmissionMb(model, file, size, processingOverride)?.let { it <= adjusted.safeModelRamLimitMb } == true)
+                } ?: error(loadReason ?: "No usable context fits the available memory.")
+                val result = if (liteRt) engine.loadLiteRt(file, model.name, model.sha256Checksum.orEmpty(), model.quantization, loadContext, processingOverride)
                     else engine.loadCustomGguf(file, model.sha256Checksum.orEmpty()).map { Unit }
                 if (result.isFailure) { modelDao.clearActiveModel(); result.getOrThrow() }
                 engineManager.selectEngine(if (liteRt) SupportedEngine.LITERT else SupportedEngine.LLAMA_CPP)

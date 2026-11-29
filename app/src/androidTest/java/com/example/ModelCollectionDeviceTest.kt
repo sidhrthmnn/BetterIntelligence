@@ -30,11 +30,15 @@ class ModelCollectionDeviceTest {
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("model_card_${one.id}"))
         compose.onNodeWithTag("model_card_${one.id}").assertIsDisplayed()
         compose.onNodeWithTag("model_card_${available.id}").assertDoesNotExist()
-        compose.onNodeWithTag("model_source_library").performClick()
+        compose.onNodeWithTag("model_source_library").assertDoesNotExist()
+        compose.onNodeWithTag("model_source_downloads").performClick().assertIsSelected()
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("model_card_${available.id}"))
         compose.onNodeWithTag("model_card_${available.id}").assertIsDisplayed()
-        compose.onNodeWithTag("model_source_downloads").performClick()
-        compose.onNodeWithText("No downloads yet").assertIsDisplayed()
+        compose.onNodeWithTag("nav_SETTINGS").performClick()
+        compose.onNodeWithTag("setting_Optimise your AI").assertDoesNotExist()
+        compose.onNodeWithTag("setting_Models").assertDoesNotExist()
+        compose.onNodeWithTag("setting_Connected apps").assertDoesNotExist()
+        compose.onNodeWithTag("setting_Models_Downloads").assertExists()
 
         val pkg = "com.example.betterclient.selectionfixture"
         repository.registerClient(pkg)

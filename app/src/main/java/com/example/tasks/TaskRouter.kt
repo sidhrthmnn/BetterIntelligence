@@ -320,16 +320,16 @@ internal class TaskRouter(private val context: Context, private val repository: 
         val polishing = request.type == TaskType.TEXT_POLISH
         val quality = request.quality ?: configuration.quality
         val size = repository.preferencesRepository.generationPreferences.first().contextSize.coerceIn(512, 4096)
-        val model = repository.selectTaskTextModel(work.caller.pkg, request.type, request.modelId,
+        val (model, contextSize) = repository.selectTaskTextModel(work.caller.pkg, request.type, request.modelId,
             configuration.copy(quality = quality), size) {
             synchronized(lock) { work.selectedModel = it.id }
             phase(work, "LOADING")
         }
         synchronized(lock) { work.selectedModel = model.id }
         phase(work, "PROCESSING")
-        val params = if (polishing) PolishText.parameters(size, request.text)
+        val params = if (polishing) PolishText.parameters(contextSize, request.text)
         else {
-            val base = GenerationParams(contextSize = size, maxTokens = quality.outputTokens,
+            val base = GenerationParams(contextSize = contextSize, maxTokens = quality.outputTokens,
                 history = request.history, systemPrompt = repository.buildClientSystemPrompt(work.caller.pkg, null))
             val profile = repository.preferencesRepository.reasoningProfile.first()
             if (request.quality == null) profile.applyTo(base)

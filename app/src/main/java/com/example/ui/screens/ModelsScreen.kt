@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -28,8 +27,6 @@ import com.example.engine.ModelMemoryPlanner
 import com.example.tasks.TaskModels
 import com.example.tasks.TaskType
 import com.example.ui.AiCoreViewModel
-import com.example.ui.components.HardwareDiagnosticCard
-import com.example.ui.components.HardwarePerformanceComparisonCard
 import com.example.ui.components.HuggingFaceDiscoveryCard
 import com.example.ui.components.ScreenCard
 
@@ -46,6 +43,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     val hardware by viewModel.hardwareProfile.collectAsState()
     val generationParams by viewModel.generationParams.collectAsState()
     val settings by viewModel.taskSettings.collectAsState()
+    val resourcePolicy by viewModel.taskResourcePolicy.collectAsState()
     val approvals by viewModel.modelDownloadApprovals.collectAsState()
     val loading by viewModel.loadingModelId.collectAsState()
     val terms by viewModel.licenseModel.collectAsState()
@@ -55,7 +53,6 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     var capability by rememberSaveable { mutableStateOf(ModelPresentation.ALL) }
     var source by rememberSaveable { mutableStateOf("my_models") }
     var installedQuery by rememberSaveable { mutableStateOf("") }
-    var advanced by rememberSaveable { mutableStateOf(false) }
     var detailsId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAssignments by rememberSaveable { mutableStateOf(false) }
     var assignmentModelId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -79,7 +76,10 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
         val started = runningIds.filterNot { it in recentTransfers }
         recentTransfers = (started + recentTransfers).take(16)
         val newlyRunning = runningIds.any { it !in previousRunning.orEmpty() }
-        if (newlyRunning && revealFrom == source) showSource("downloads")
+        if (newlyRunning && revealFrom == source) {
+            if (source == "downloads") listState.scrollToItem(0)
+            showSource("downloads")
+        }
         previousRunning = runningIds
     }
     LaunchedEffect(source) { listState.scrollToItem(0) }
@@ -89,10 +89,13 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
         profile.copy(availableRamMb = available, safeModelRamLimitMb = ModelMemoryPlanner.budget(profile.totalRamMb, available))
     }
     val installed = models.filter { it.isInstalled }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-    val library = models.filter(ModelLibrary::visibleInLibrary)
+    val library = models.filter { ModelLibrary.visibleInLibrary(it) && !it.isInstalled && !ModelPresentation.hasTransfer(it) }
+    val recommendations = ModelPresentation.recommendations(
+        library, loadProfile, generationParams.contextSize, resourcePolicy.maxMemoryMb
+    )
+    val transfers = ModelPresentation.transfers(models, recentTransfers)
     val visibleModels = when (source) {
-        "downloads" -> ModelPresentation.transfers(models, recentTransfers)
-        "library" -> ModelPresentation.byRam(library.filter { ModelPresentation.matches(it, capability) }, generationParams.contextSize, capability)
+        "downloads" -> ModelPresentation.byRam(library.filter { ModelPresentation.matches(it, capability) }, generationParams.contextSize, capability)
         "find" -> emptyList()
         else -> installed.filter { it.name.contains(installedQuery.trim(), ignoreCase = true) }
     }
@@ -103,15 +106,15 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
         showAssignments = true
     }
     fun download(model: ModelEntity) {
-        if (source != "downloads") revealFrom = source
+        revealFrom = source
         viewModel.downloadModel(model)
     }
 
     Column(Modifier.fillMaxSize()) {
-        SecondaryTabRow(selectedTabIndex = when (source) { "downloads" -> 1; "library", "find" -> 2; else -> 0 }) {
-            listOf("my_models" to "Installed", "downloads" to "Downloads", "library" to "Library")
+        SecondaryTabRow(selectedTabIndex = if (source == "my_models") 0 else 1) {
+            listOf("my_models" to "Downloaded", "downloads" to "Download")
                 .forEach { (key, label) ->
-                    Tab(selected = source == key || key == "library" && source == "find",
+                    Tab(selected = source == key || key == "downloads" && source == "find",
                         onClick = { showSource(key) }, text = {
                             val count = pending.size + approvals.count { approval -> models.any { it.id == approval.modelId && !it.isInstalled } }
                             if (key == "downloads" && count > 0) BadgedBox(badge = { Badge { Text(count.toString()) } }) {
@@ -126,10 +129,9 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item("summary") {
                 ModelCollectionSummary(
-                    title = when (source) { "my_models" -> "On this device"; "downloads" -> "Download queue"; else -> "Find a model" },
+                    title = when (source) { "my_models" -> "On this device"; "downloads" -> "Find models"; else -> "Find a model" },
                     storage = when (source) {
                         "my_models" -> "${installed.size} installed · ${ModelPresentation.size(installed.sumOf { it.fileSizeMb })} on device"
-                        "downloads" -> if (pending.isEmpty()) "No pending transfers" else "${pending.size} pending"
                         else -> hardware?.let { "${ModelPresentation.size((it.internalStorageFreeGb * 1024).toLong())} storage free" }
                     },
                     memory = hardware?.let { "${ModelPresentation.size(it.availableRamMb)} RAM free" },
@@ -138,9 +140,8 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
             }
             when (source) {
                 "my_models" -> item("installed_controls") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (installed.isNotEmpty()) {
                         FilledTonalButton(onClick = { openAssignments() }, modifier = Modifier.testTag("model_assignments")) { Text("AI assignments") }
-                        TextButton(onClick = { showSource("library") }) { Text("Get models") }
                     }
                     if (installed.size >= 4 || installedQuery.isNotBlank()) {
                         OutlinedTextField(value = installedQuery, onValueChange = { installedQuery = it },
@@ -149,20 +150,36 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                             modifier = Modifier.fillMaxWidth().testTag("search_installed_models"))
                     }
                 }
-                "downloads" -> item("download_approvals") { DownloadRequests(viewModel, models) }
-                "library" -> item("library_controls") {
-                    OutlinedButton(onClick = { showSource("find") }, modifier = Modifier.fillMaxWidth().testTag("model_source_find")) {
-                        Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Search Hugging Face")
+                "downloads" -> {
+                    item("download_approvals") { DownloadRequests(viewModel, models) }
+                    if (transfers.isNotEmpty()) {
+                        item("queue") { Text("Download activity", style = MaterialTheme.typography.titleMedium) }
+                        items(transfers, key = { "transfer_${it.id}" }) { model ->
+                            ModelCollectionCard(
+                                model, true, loadedId == model.id, loading == model.id, modelBusy,
+                                loadProfile, generationParams.contextSize, ModelPresentation.ALL,
+                                hardware?.let { ModelLibrary.canDownload(model, it) } ?: true,
+                                primaryId == model.id, fallbackId == model.id, ModelPresentation.assignments(model, settings),
+                                downloadErrors[model.id], details = { detailsId = model.id }, assign = { openAssignments(model) },
+                                use = { viewModel.switchModel(model) }, download = { download(model) },
+                                pause = { viewModel.cancelDownload(model.id) }, deletePartial = { partialDelete = model }
+                            )
+                        }
                     }
-                    CapabilityFilters(capability, ModelPresentation.ALL.let { all ->
-                        listOf(all, "Text", "Vision", "Voice", "Audio", "Embeddings")
-                            .filter { filter -> library.any { ModelPresentation.matches(it, filter) } }
-                    }) { capability = it }
+                    item("catalog_controls") {
+                        OutlinedButton(onClick = { showSource("find") }, modifier = Modifier.fillMaxWidth().testTag("model_source_find")) {
+                            Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Search Hugging Face")
+                        }
+                        CapabilityFilters(capability, listOf(ModelPresentation.ALL, "Text", "Vision", "Voice", "Audio", "Embeddings")
+                            .filter { filter -> filter == ModelPresentation.ALL || library.any { ModelPresentation.matches(it, filter) } }) {
+                            capability = it
+                        }
+                    }
                 }
                 "find" -> item("hub") {
-                    TextButton(onClick = { showSource("library") }) { Text("Back to library") }
+                    TextButton(onClick = { showSource("downloads") }) { Text("Back to models") }
                     val query by viewModel.hfSearchQuery.collectAsState()
                     val results by viewModel.hfSearchResults.collectAsState()
                     val searching by viewModel.isHfSearching.collectAsState()
@@ -178,64 +195,29 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
             }
             if (visibleModels.isEmpty() && source != "find") item("empty") {
                 ScreenCard {
-                    Icon(if (source == "downloads") Icons.Default.Download else Icons.Default.Inventory2, null,
+                    Icon(Icons.Default.Inventory2, null,
                         tint = MaterialTheme.colorScheme.primary)
                     Text(when {
-                        source == "downloads" -> "No downloads yet"
-                        source == "library" -> "No models for this filter"
+                        source == "downloads" -> "No more models for this filter"
                         installedQuery.isNotBlank() -> "No matching installed models"
                         else -> "No models installed"
                     }, style = MaterialTheme.typography.titleMedium)
-                    if (source == "downloads") TextButton(onClick = { showSource("library") }) { Text("Browse models") }
-                    if (source == "my_models" && installedQuery.isBlank()) Text("Download a model from the Library or import a file.",
+                    if (source == "my_models" && installedQuery.isBlank()) Text("Use Download to find a model, or import a file.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             items(visibleModels, key = { it.id }) { model ->
-                val filter = capability.takeIf { source == "library" } ?: ModelPresentation.ALL
+                val filter = capability.takeIf { source == "downloads" } ?: ModelPresentation.ALL
                 ModelCollectionCard(
-                    model, source == "downloads", loadedId == model.id, loading == model.id, modelBusy,
+                    model, false, loadedId == model.id, loading == model.id, modelBusy,
                     loadProfile, generationParams.contextSize, filter, hardware?.let { ModelLibrary.canDownload(model, it) } ?: true,
                     primaryId == model.id, fallbackId == model.id, ModelPresentation.assignments(model, settings),
                     downloadErrors[model.id], details = { detailsId = model.id }, assign = { openAssignments(model) },
                     use = { viewModel.switchModel(model) }, download = {
                         if (ModelPresentation.transferring(model)) showSource("downloads") else download(model)
-                    }, pause = { viewModel.cancelDownload(model.id) }, deletePartial = { partialDelete = model }
+                    }, pause = { viewModel.cancelDownload(model.id) }, deletePartial = { partialDelete = model },
+                    recommendedFor = recommendations[model.id].orEmpty(), memoryCapMb = resourcePolicy.maxMemoryMb
                 )
-            }
-            if (source == "my_models") {
-                item {
-                    TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced tools" else "Advanced tools") }
-                }
-                if (advanced) {
-                    item {
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Hardware monitoring", style = MaterialTheme.typography.titleMedium)
-                                Text("${telemetry.modelName} · ${telemetry.activeBackend}")
-                                Text("${"%.1f".format(telemetry.tokensPerSecond)} tokens/s · First token ${telemetry.timeToFirstTokenMs} ms")
-                                Text("${telemetry.activeThreads} CPU threads · ${telemetry.activeGpuLayers} GPU layers · ${telemetry.memoryUsageMb.toInt()} MB app RAM")
-                                Text("Thermal: ${telemetry.thermalState} · Battery sensor: ${if (telemetry.temperatureCelsius > 0) "${telemetry.temperatureCelsius}°C" else "Unavailable"}")
-                                Text("Backend load: ${telemetry.backendInitializationMs} ms · ${telemetry.backendStatus}")
-                                if (telemetry.fallbackCount > 0) Text("Fallbacks: ${telemetry.fallbackCount} · ${telemetry.lastFallback}", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    item { HardwareDiagnosticCard(hardware, { viewModel.refreshHardwareDiagnostics() }) }
-                    item {
-                        val logs by viewModel.performanceLogs.collectAsState()
-                        val quantization by viewModel.selectedQuantizationFilter.collectAsState()
-                        val sort by viewModel.selectedSortMetric.collectAsState()
-                        val benchmarking by viewModel.isBenchmarking.collectAsState()
-                        HardwarePerformanceComparisonCard(logs, models, hardware, quantization, sort, benchmarking,
-                            { viewModel.setQuantizationFilter(it) }, { viewModel.setSortMetric(it) },
-                            { viewModel.runBenchmarkForModel(it) }, { viewModel.deletePerformanceLog(it) },
-                            { viewModel.clearAllPerformanceLogs() })
-                    }
-                    if (telemetry.isModelLoaded) item {
-                        TextButton(onClick = { viewModel.unloadActiveModel() }) { Text("Unload model to free memory") }
-                    }
-                }
             }
         }
     }
@@ -255,7 +237,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                 val memoryContext = ModelPresentation.loadContext(model, generationParams.contextSize)
                 Text("${ModelPresentation.size(model.fileSizeMb)} download · ~${ModelPresentation.size(ModelPresentation.estimatedRam(model, generationParams.contextSize))} RAM", style = MaterialTheme.typography.bodyMedium)
                 val mediaLabels = TaskModels.capabilities(model).intersect(TaskModels.mediaTypes)
-                if (mediaLabels.isNotEmpty()) Text("Image and audio memory estimates are listed in the Library filters.", style = MaterialTheme.typography.bodySmall)
+                if (mediaLabels.isNotEmpty()) Text("Choose Vision, Voice or Audio in Download to see RAM for that task.", style = MaterialTheme.typography.bodySmall)
                 Text("RAM changes with context size and processor. GPU shares system memory.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 loadProfile?.let { profile -> ModelLibrary.incompatibilityReason(model, profile, memoryContext)?.let { Text(it) } }
                 Text("${model.quantization} · ${model.contextLength} token model context")
@@ -267,9 +249,6 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
 
                 if (model.isInstalled && TaskType.TEXT_GENERATION in TaskModels.capabilities(model) && active?.id != model.id && secondary?.id != model.id && (ModelLibrary.isBiModel(model) || ModelLibrary.category(model) != "EXPERIMENTAL")) {
                     TextButton(onClick = { viewModel.setSecondaryModel(model); detailsId = null }) { Text("Use as low-memory fallback") }
-                }
-                if (model.isInstalled && TaskModels.capabilities(model).isNotEmpty()) {
-                    TextButton(onClick = { detailsId = null; assignmentModelId = model.id; showAssignments = true }) { Text("Assign to tasks") }
                 }
                 if (model.isInstalled) {
                     TextButton(onClick = { viewModel.verifyModelChecksum(model) }, enabled = verifying == null && deletingId == null) { Text(if (verifying == model.id) "Verifying…" else "Verify file") }

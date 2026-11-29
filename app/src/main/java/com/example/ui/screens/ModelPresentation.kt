@@ -43,6 +43,21 @@ internal object ModelPresentation {
         }
     }
 
+    fun recommendations(
+        models: List<ModelEntity>, profile: HardwareProfile?, context: Int, memoryCapMb: Int
+    ): Map<Long, List<String>> {
+        if (profile == null) return emptyMap()
+        val labels = listOf("Text", "Vision", "Voice", "Audio", "Embeddings")
+        val available = models.filter { ModelLibrary.automaticUseAllowed(it) && ModelLibrary.canDownload(it, profile) }
+        return labels.mapNotNull { label ->
+            val model = byRam(available.filter { matches(it, label) }, context, label).firstOrNull {
+                val required = estimatedRam(it, context, label)
+                memoryLabel(required, profile, false, memoryCapMb).startsWith("Can run")
+            }
+            model?.let { it.id to label }
+        }.groupBy({ it.first }, { it.second })
+    }
+
     data class Assignment(val type: TaskType, val fallback: Boolean, val enabled: Boolean)
 
     fun assignments(model: ModelEntity, settings: Map<TaskType, CapabilitySettings>): List<Assignment> =
@@ -58,13 +73,14 @@ internal object ModelPresentation {
     fun size(mb: Long): String = if (mb >= 1024) String.format(Locale.getDefault(), "%.1f GB", mb / 1024.0) else "$mb MB"
 
     fun loadContext(model: ModelEntity, requested: Int): Int =
-        if (model.filename.endsWith(".litertlm", true)) minOf(requested, model.contextLength) else 512
+        ModelLibrary.configuredContext(model, minOf(requested, 512))
 
-    fun memoryLabel(requiredMb: Long, profile: HardwareProfile?, selected: Boolean): String = when {
+    fun memoryLabel(requiredMb: Long, profile: HardwareProfile?, selected: Boolean, memoryCapMb: Int = 0): String = when {
         selected -> "In use · Ready"
         profile == null -> "Checking available RAM…"
         profile.cpuAbi !in listOf("arm64-v8a", "x86_64") -> "Can't run · Needs a supported 64-bit device"
         requiredMb > ModelMemoryPlanner.budget(profile.totalRamMb, profile.totalRamMb) -> "Can't run · Needs more RAM than this phone has"
+        memoryCapMb > 0 && requiredMb > memoryCapMb -> "Can't run · Above your memory limit"
         profile.isLowMemory || requiredMb > profile.safeModelRamLimitMb -> "Can't run now · Close other apps to free RAM"
         else -> "Can run · Fits available RAM"
     }

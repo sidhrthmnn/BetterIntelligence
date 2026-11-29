@@ -47,10 +47,24 @@ class ModelPresentationTest {
         assertEquals("In use · Ready", ModelPresentation.memoryLabel(memory, profile(550), true))
     }
 
-    @Test fun liteRtMemoryUsesTheContextActuallyRequestedOnLoad() {
+    @Test fun recommendsTasksThatFitCurrentMemoryStorageAndUserLimit() {
+        val text = model().copy(id = 1)
+        val vision = model().copy(id = 2, filename = "vision.litertlm", sha256Checksum = com.example.tasks.TaskModels.LFM_VISION)
+        val gemma = model().copy(id = 3, filename = "gemma.litertlm", sha256Checksum = com.example.tasks.TaskModels.GEMMA_E2B)
+        val models = listOf(text, vision, gemma)
+        val result = ModelPresentation.recommendations(models, profile(2900), 2048, 2300)
+        assertTrue("Vision" in result.getValue(2L))
+        assertTrue("Voice" in result.getValue(3L))
+        assertTrue(result.values.flatten().contains("Text"))
+        assertFalse(ModelPresentation.recommendations(models, profile(2900), 2048, 2000).values.flatten().contains("Audio"))
+        assertTrue(ModelPresentation.recommendations(models, profile(550), 2048, 0).isEmpty())
+        assertTrue(ModelPresentation.recommendations(models, profile(2900).copy(internalStorageFreeGb = 0f), 2048, 0).isEmpty())
+    }
+
+    @Test fun memoryDisplayUsesMinimumSupportedTextContext() {
         val base = model()
         assertEquals(512, ModelPresentation.loadContext(base, 2048))
-        assertEquals(2048, ModelPresentation.loadContext(base.copy(filename = "model.litertlm"), 2048))
-        assertEquals(1024, ModelPresentation.loadContext(base.copy(filename = "model.litertlm", contextLength = 1024), 2048))
+        assertEquals(512, ModelPresentation.loadContext(base.copy(filename = "model.litertlm"), 2048))
+        assertEquals(512, ModelPresentation.loadContext(base.copy(filename = "model.litertlm", contextLength = 1024), 2048))
     }
 }

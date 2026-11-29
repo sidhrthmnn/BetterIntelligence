@@ -48,8 +48,14 @@ class TaskProtocolTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val all = ModelLibrary.read(context)
         val featured = all.filter(ModelLibrary::visibleInLibrary)
-        assertEquals(8, featured.size)
-        assertTrue(featured.all { it.filename.endsWith(".litertlm") || it.sha256Checksum == TaskModels.BGE_SMALL || ModelLibrary.isBiModel(it) })
+        assertEquals(11, featured.size)
+        assertTrue(featured.count(ModelLibrary::isBiModel) == 2)
+        assertTrue(featured.any { it.filename == "Qwen3.5-2B-Q4_K_M.gguf" })
+        assertTrue(featured.any { it.filename == "LFM2.5-2.6B_int4.litertlm" })
+        assertTrue(featured.any { it.filename == "Qwen3.5-0.8B_int8.litertlm" })
+        val e2b = featured.single { it.sha256Checksum == TaskModels.GEMMA_E2B }
+        assertEquals(2100L, TaskModels.estimateMb(e2b, TaskType.AUDIO_TRANSCRIPTION))
+        assertEquals(3000L, TaskModels.estimateMb(e2b, TaskType.IMAGE_UNDERSTANDING))
         val large = featured.single { it.sha256Checksum == TaskModels.GEMMA_E4B }
         val small = featured.single { it.sha256Checksum == TaskModels.LFM_VISION }
         assertTrue(TaskType.AUDIO_TRANSCRIPTION in TaskModels.capabilities(large))

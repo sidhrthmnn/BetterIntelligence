@@ -20,7 +20,7 @@ class ModelLibraryTest {
             assertEquals(kvMb, ModelLibrary.memoryEstimate(model, 2048).kvMb)
             assertTrue(model.downloadUrl!!.contains(model.versionTag!!))
             assertEquals(64, model.sha256Checksum!!.length)
-            assertFalse(ModelLibrary.automaticUseAllowed(model))
+            assertEquals(filename == "Qwen3.5-2B-Q4_K_M.gguf", ModelLibrary.automaticUseAllowed(model))
             assertTrue(model.description.contains("Text", true))
         }
         assertEquals("lfm3", models.single { it.filename == "LFM3-1.7B-QAD-Q4_0.gguf" }.architecture)
@@ -78,7 +78,7 @@ class ModelLibraryTest {
 
     @Test fun recommendationUsesAvailableMemoryAndStorage() {
         val models = ModelLibrary.read(ApplicationProvider.getApplicationContext())
-        assertEquals(28, models.size)
+        assertEquals(30, models.size)
         assertTrue(models.all { !it.isInstalled && !it.isActive && !it.isChecksumVerified })
         assertEquals("Qwen 3 0.6B Instruct · LiteRT", ModelLibrary.recommend(models, profile())!!.recommendedModelName)
         assertNull(ModelLibrary.recommend(models, profile(storage = 0.3f)))
@@ -147,12 +147,23 @@ class ModelLibraryTest {
         assertTrue(ModelLibrary.incompatibilityReason(model, phone.copy(isLowMemory = true))!!.contains("low memory"))
     }
 
+    @Test fun calibratedGpuEstimateIsSeparateFromCpuFloor() {
+        val model = ModelLibrary.read(ApplicationProvider.getApplicationContext())
+            .single { it.filename == "LFM2.5-2.6B_int4.litertlm" }
+        val cpu = ModelLibrary.memoryEstimate(model, 512)
+        val gpu = ModelLibrary.memoryEstimate(model, 512, Int.MAX_VALUE)
+        assertTrue(ModelLibrary.hasCalibratedGpuMemory(model))
+        assertTrue(gpu.totalMb >= 2350)
+        assertTrue(gpu.totalMb < cpu.totalMb)
+        assertEquals(cpu.totalMb, ModelLibrary.memoryEstimate(model, 2048).totalMb)
+    }
+
     @Test fun catalogHasMatchingPinnedDownloadsAndHonestEstimates() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val asset = context.assets.open("model-library.json").bufferedReader().use { it.readText() }
         assertEquals(java.io.File("../models/library.json").readText().trim(), asset.trim())
         val models = ModelLibrary.read(context)
-        assertEquals(28, models.map { it.filename }.distinct().size)
+        assertEquals(30, models.map { it.filename }.distinct().size)
         assertEquals(setOf("LIGHTWEIGHT", "BALANCED", "QUALITY"), models.map { it.recommendedTier }.toSet())
         for (model in models) {
             assertTrue(model.sha256Checksum!!.matches(Regex("[a-f0-9]{64}")))
@@ -160,8 +171,8 @@ class ModelLibraryTest {
             assertTrue(model.downloadUrl!!.contains("/resolve/${model.versionTag}/"))
             assertEquals(when {
                 model.name.startsWith("LFM 2.5 1.2B") -> "INT4 block32 (GPU export)"
-                model.filename == "LFM2.5-VL-450M_int4_fixB.litertlm" -> "INT4"
-                model.filename == "Qwen3.5-2B_int8.litertlm" -> "INT8"
+                model.filename in setOf("LFM2.5-VL-450M_int4_fixB.litertlm", "LFM2.5-2.6B_int4.litertlm") -> "INT4"
+                model.filename in setOf("Qwen3.5-2B_int8.litertlm", "Qwen3.5-0.8B_int8.litertlm") -> "INT8"
                 model.name.startsWith("SmolLM3 3B") && model.filename.endsWith(".litertlm") -> "INT4 block32 + INT8 embed"
                 model.architecture == "qwen3" && model.filename.endsWith(".litertlm") -> "INT4 block32"
                 model.architecture == "qwen3_5" && model.filename.endsWith(".litertlm") -> "INT4 block32"

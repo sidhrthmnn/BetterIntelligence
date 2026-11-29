@@ -42,13 +42,13 @@ internal fun ModelCollectionCard(
     profile: HardwareProfile?, contextSize: Int, filter: String, canDownload: Boolean,
     defaultText: Boolean, textFallback: Boolean, assignments: List<ModelPresentation.Assignment>, error: String?,
     details: () -> Unit, assign: () -> Unit, use: () -> Unit, download: () -> Unit, pause: () -> Unit,
-    deletePartial: () -> Unit
+    deletePartial: () -> Unit, recommendedFor: List<String> = emptyList(), memoryCapMb: Int = 0
 ) {
     var menu by remember { mutableStateOf(false) }
     val tasks = TaskModels.capabilities(model)
     val biMeta = ModelLibrary.metadata(model)
     val required = ModelPresentation.estimatedRam(model, contextSize, filter)
-    val compatibility = ModelPresentation.memoryLabel(required, profile, loaded && filter in setOf("All", "Text"))
+    val compatibility = ModelPresentation.memoryLabel(required, profile, loaded && filter in setOf("All", "Text"), memoryCapMb)
     ScreenCard(Modifier.testTag("model_card_${model.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -67,7 +67,7 @@ internal fun ModelCollectionCard(
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Model details") }, onClick = { menu = false; details() })
-                    if (model.isInstalled && tasks.isNotEmpty()) DropdownMenuItem(text = { Text("Assign to tasks") },
+                    if (model.isInstalled && TaskType.TEXT_GENERATION in tasks) DropdownMenuItem(text = { Text("Assign to tasks") },
                         onClick = { menu = false; assign() })
                 }
             }
@@ -75,6 +75,8 @@ internal fun ModelCollectionCard(
         if (inDownloads && !model.isInstalled) {
             TransferProgress(model, error, pause, download, deletePartial)
         } else {
+            if (recommendedFor.isNotEmpty()) Text("Recommended for ${recommendedFor.joinToString(" · ")}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             val labels = tasks.map(ModelPresentation::label).distinct()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (ModelLibrary.isPrimaryModel(model)) ModelChip("Primary model", highlight = true)
@@ -110,7 +112,7 @@ internal fun ModelCollectionCard(
             if (!model.isInstalled && ModelLibrary.category(model) == "EXPERIMENTAL") Text("Experimental",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             if (model.isInstalled && TaskType.TEXT_GENERATION in tasks && !inDownloads) {
-                val textFits = ModelPresentation.memoryLabel(ModelPresentation.estimatedRam(model, contextSize, "Text"), profile, false).startsWith("Can run ·")
+                val textFits = ModelPresentation.memoryLabel(ModelPresentation.estimatedRam(model, contextSize, "Text"), profile, false, memoryCapMb).startsWith("Can run ·")
                 if (!loaded && !loading) FilledTonalButton(onClick = use, enabled = !busy && textFits,
                     modifier = Modifier.testTag("load_model_${model.id}")) { Text("Set as text default") }
             } else if (model.isInstalled && !inDownloads && tasks.isNotEmpty()) {

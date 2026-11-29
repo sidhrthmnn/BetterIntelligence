@@ -277,6 +277,22 @@ class InferenceEngine internal constructor(private val context: android.content.
     fun isReady(): Boolean = owner === this && (_activeMetadata.value != null || liteSession?.let { it.isInitialized || busy.get() } == true)
     fun isLiteRtLoaded(): Boolean = isReady() && liteSession != null
 
+    internal fun cachedGpuAdmissionMb(model: com.example.data.ModelEntity, file: File, requestedContext: Int,
+        processingOverride: ProcessingMode?): Long? {
+        if (!ModelLibrary.hasCalibratedGpuMemory(model) || !file.isFile) return null
+        val state = hardware.resources()
+        val mode = processingOverride ?: hardware.mode.value
+        if (mode !in setOf(ProcessingMode.AUTO, ProcessingMode.GPU) || state.lowMemory || state.thermal >= 3) return null
+        val identity = "${model.sha256Checksum.orEmpty()}:${file.canonicalPath}:${file.length()}:${file.lastModified()}"
+        val contextSize = ModelLibrary.configuredContext(model, requestedContext.coerceIn(512, 2048))
+        val key = SmartBackendSelector.key(android.os.Build.FINGERPRINT, SmartBackendSelector.LITERT_RUNTIME,
+            identity, contextSize, hardware.threads())
+        val available = (state.availableMb + releasableGpuWeightsMb()).coerceAtMost(state.totalMb)
+        if (selector.blocked(key, available) || !selector.hasValidatedGpu(key)) return null
+        if (mode == ProcessingMode.AUTO && selector.cached(key, true, available)?.backend != ProcessingMode.GPU) return null
+        return ModelLibrary.memoryEstimate(model, contextSize, Int.MAX_VALUE).totalMb
+    }
+
     fun loadLiteRt(file: File, name: String = file.nameWithoutExtension, identity: String = "", quantization: String = "Model-defined", initialContext: Int = 2048, processingOverride: ProcessingMode? = null): Result<Unit> = runCatching {
         val loadingMode = processingOverride ?: hardware.mode.value
         synchronized(lifecycleLock) {
@@ -296,8 +312,10 @@ class InferenceEngine internal constructor(private val context: android.content.
             val resources = hardware.resources()
             val selectionKey = SmartBackendSelector.key(android.os.Build.FINGERPRINT, SmartBackendSelector.LITERT_RUNTIME, key, loadContext, threads)
             selector.reconsiderResources(selectionKey, (resources.availableMb + (owner?.releasableGpuWeightsMb() ?: 0)).coerceAtMost(resources.totalMb), resources.thermal, resources.lowMemory)
-            val cached = selector.cached(selectionKey, candidate.supportsGpu)
-            var preferred = if (loadingMode != ProcessingMode.CPU && selector.hasValidatedGpu(selectionKey) &&
+            val available = (resources.availableMb + (owner?.releasableGpuWeightsMb() ?: 0)).coerceAtMost(resources.totalMb)
+            val cached = selector.cached(selectionKey, candidate.supportsGpu, available)
+            var preferred = if (loadingMode in setOf(ProcessingMode.AUTO, ProcessingMode.GPU) && candidate.supportsGpu &&
+                resources.thermal < 3 && !selector.blocked(selectionKey, available) && selector.hasValidatedGpu(selectionKey) &&
                 (loadingMode == ProcessingMode.GPU || cached?.backend == ProcessingMode.GPU)) ProcessingMode.GPU else ProcessingMode.CPU
             val npuKey = npuController.key(key, loadContext, threads)
             if (!candidate.supportsCpu) {
@@ -307,7 +325,6 @@ class InferenceEngine internal constructor(private val context: android.content.
             val allocationContext = candidate.allocationContext(loadContext)
             var estimate = catalogModel?.let { ModelLibrary.memoryEstimate(it, allocationContext, if (preferred == ProcessingMode.GPU) Int.MAX_VALUE else 0) }
                 ?: ModelMemoryPlanner.estimate(file.length(), allocationContext, 524288L, if (preferred == ProcessingMode.GPU) 1 else 0, 1)
-            val available = (resources.availableMb + (owner?.releasableGpuWeightsMb() ?: 0)).coerceAtMost(resources.totalMb)
             val budget = ModelMemoryPlanner.budget(resources.totalMb, available)
             if (preferred == ProcessingMode.NPU) check(!resources.lowMemory && resources.thermal < 3 &&
                 QualcommNpuSupport.memoryMb(file.length(), allocationContext) <= budget) {
@@ -339,6 +356,12 @@ class InferenceEngine internal constructor(private val context: android.content.
                 selector.failed(if (loadedBackend == ProcessingMode.NPU) npuKey else selectionKey, failure.message.orEmpty())
                 candidate.close()
                 check(candidate.supportsCpu) { "Qualcomm NPU initialization failed and this file has no CPU graph. Select a standard CPU/GPU model. ${failure.message.orEmpty()}" }
+                val cpuEstimate = catalogModel?.let { ModelLibrary.memoryEstimate(it, allocationContext) }
+                    ?: ModelMemoryPlanner.estimate(file.length(), allocationContext, 524288L)
+                val safeCpu = hardware.resources()
+                check(!safeCpu.lowMemory && cpuEstimate.totalMb <= ModelMemoryPlanner.budget(safeCpu.totalMb, safeCpu.availableMb)) {
+                    "LiteRT $loadedBackend initialization failed and CPU needs about ${cpuEstimate.totalMb} MB of safe RAM. Free memory or use a smaller model."
+                }
                 fallback("LiteRT $loadedBackend initialization failed; retrying CPU")
                 loadedBackend = ProcessingMode.CPU
                 try { candidate.prepare(loadedBackend, threads, loadContext) }
@@ -420,6 +443,19 @@ class InferenceEngine internal constructor(private val context: android.content.
         val mode = params.processingOverride ?: hardware.mode.value
         var target = ProcessingMode.CPU
         val allocationContext = session.allocationContext(effective.contextSize)
+        fun prepareBackend(backend: ProcessingMode) {
+            if (backend == ProcessingMode.CPU && !session.prepared(backend, effective.threads, effective.contextSize)) {
+                val resources = hardware.resources()
+                val needed = liteLibraryModel?.let { ModelLibrary.memoryEstimate(it, allocationContext).totalMb }
+                    ?: ModelMemoryPlanner.estimate(session.file.length(), allocationContext, 524288L).totalMb
+                val available = (resources.availableMb + session.releasablePrivateMb).coerceAtMost(resources.totalMb)
+                val budget = ModelMemoryPlanner.budget(resources.totalMb, available)
+                check(!resources.lowMemory && resources.thermal < 5 && needed <= budget) {
+                    "CPU needs about $needed MB of safe RAM; $budget MB available. Free memory or use a smaller model."
+                }
+            }
+            session.prepare(backend, effective.threads, effective.contextSize)
+        }
         val gpuEstimate = liteLibraryModel?.let { ModelLibrary.memoryEstimate(it, allocationContext, Int.MAX_VALUE).totalMb }
             ?: ModelMemoryPlanner.estimate(session.file.length(), allocationContext, 524288L, 1, 1).totalMb
         val reloadAvailable = (state.availableMb + session.releasablePrivateMb).coerceAtMost(state.totalMb)
@@ -452,7 +488,7 @@ class InferenceEngine internal constructor(private val context: android.content.
                         if (candidate == ProcessingMode.GPU) selector.beginGpuAttempt(key)
                         val before = hardware.resources()
                         val beforeReloadAvailable = (before.availableMb + session.releasablePrivateMb).coerceAtMost(before.totalMb)
-                        session.prepare(candidate, effective.threads, effective.contextSize)
+                        prepareBackend(candidate)
                         val initialized = hardware.resources()
                         if (candidate == ProcessingMode.GPU && (initialized.lowMemory || initialized.availableMb < 512))
                             selector.failed(key, "Memory pressure after GPU initialization", beforeReloadAvailable + maxOf(256, 512 - initialized.availableMb))
@@ -505,13 +541,13 @@ class InferenceEngine internal constructor(private val context: android.content.
         }
         if (mode == ProcessingMode.GPU && resourceLimited) fallback("LiteRT GPU needs about $gpuEstimate MB including shared RAM overhead; $gpuBudget MB safely available, or the device is thermally limited. Using CPU.")
         if (target == ProcessingMode.GPU) selector.beginGpuAttempt(key)
-        try { session.prepare(target, effective.threads, effective.contextSize) }
+        try { prepareBackend(target) }
         catch (failure: Exception) {
             if (target == ProcessingMode.CPU) throw failure
             selector.failed(key, failure.message.orEmpty()); target = ProcessingMode.CPU
             fallback("LiteRT GPU initialization failed; using CPU: ${failure.message}")
             decision = "CPU selected after GPU initialization failed: ${failure.message.orEmpty().take(180)}"
-            session.prepare(target, effective.threads, effective.contextSize)
+            prepareBackend(target)
         }
         val afterPrepare = hardware.resources()
         if (target == ProcessingMode.GPU && (afterPrepare.lowMemory || afterPrepare.availableMb < 512 || afterPrepare.thermal >= 3)) {
@@ -520,7 +556,7 @@ class InferenceEngine internal constructor(private val context: android.content.
             fallback("GPU allocation left too little shared memory or thermal headroom; using CPU")
             decision = "CPU selected after GPU allocation failed the shared-memory or thermal guard"
             target = ProcessingMode.CPU
-            session.prepare(target, effective.threads, effective.contextSize)
+            prepareBackend(target)
         }
         val admitted = hardware.resources()
         if (admitted.lowMemory || admitted.availableMb < 256 || admitted.thermal >= 5) {
@@ -566,7 +602,7 @@ class InferenceEngine internal constructor(private val context: android.content.
                 fallback("LiteRT GPU execution failed; CPU will be used on retry: ${failure.message}")
                 val resources = hardware.resources()
                 if (resources.lowMemory || resources.availableMb < 512 || resources.thermal >= 5) throw failure
-                session.prepare(ProcessingMode.CPU, effective.threads, effective.contextSize)
+                prepareBackend(ProcessingMode.CPU)
                 _telemetry.value = _telemetry.value.copy(activeBackend = "CPU", accelerationMode = "CPU (LiteRT-LM)", activeGpuLayers = 0, activeThreads = effective.threads)
                 if (visibleOutput) {
                     if (failure is InvalidModelOutputException) throw failure

@@ -41,19 +41,12 @@ private fun SettingsRow(title: String, subtitle: String, icon: ImageVector? = nu
 
 @Composable
 fun SettingsScreen(viewModel: AiCoreViewModel) {
-    val active by viewModel.activeModel.collectAsState()
     val appearance by viewModel.appearance.collectAsState()
     LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { SettingsSection("Your AI") }
-        item { SettingsRow("Optimise your AI", "Check device, set up models and view results", Icons.Default.AutoAwesome) { viewModel.recheckDevice(); viewModel.selectTab(AppTab.OPTIMISE) } }
-        item { SettingsRow("Models", active?.name?.substringBefore(" · ") ?: "Find, download and manage models", Icons.Default.Memory) { viewModel.selectTab(AppTab.MODELS) } }
-        item { DetailDisclosure("Models & Downloads", "Wi-Fi, background downloads and notifications", Modifier.testTag("setting_Models_Downloads")) {
+        item { DetailDisclosure("Downloads", "Wi-Fi, background downloads and notifications", Modifier.testTag("setting_Models_Downloads")) {
             ModelsDownloadsPreferences(viewModel)
         } }
-        item { SettingsRow("Connected apps", "Choose which apps can use your AI", Icons.Default.Apps) { viewModel.selectTab(AppTab.CONNECT) } }
-        item { SettingsSection("Personalise") }
         item { SettingsRow("Appearance", if (appearance == "LIGHT") "Light mode" else "Dark mode", Icons.Default.Palette) { viewModel.selectTab(AppTab.APPEARANCE) } }
-        item { SettingsSection("Privacy & about") }
         item { SettingsRow("Privacy & data", "Your data, storage and permissions", Icons.Default.Lock) { viewModel.selectTab(AppTab.PRIVACY) } }
         item { SettingsRow("Advanced & about", "Processing, performance and app details", Icons.Default.Tune) { viewModel.selectTab(AppTab.ADVANCED) } }
     }
@@ -119,10 +112,6 @@ fun ModelsDownloadsPreferences(viewModel: AiCoreViewModel) {
 }
 
 @Composable
-private fun SettingsSection(text: String) { Text(text, Modifier.padding(top = 12.dp, bottom = 4.dp),
-    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-
-@Composable
 fun AppearanceScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,7 +130,7 @@ fun AppearanceScreen(viewModel: AiCoreViewModel) {
 }
 
 @Composable
-fun PrivacyScreen(viewModel: AiCoreViewModel) {
+fun PrivacyScreen() {
     val uri = LocalUriHandler.current
     LazyColumn(Modifier.fillMaxSize().testTag("privacy_list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { ScreenCard { Text("Your AI stays on your device", style = MaterialTheme.typography.titleMedium)
@@ -150,10 +139,6 @@ fun PrivacyScreen(viewModel: AiCoreViewModel) {
         item { ScreenCard { Text("Internet and backups", style = MaterialTheme.typography.titleMedium)
             Text("Internet is used to discover and download models. BI does not browse the web or send connected-app requests to a search service.", style = MaterialTheme.typography.bodyMedium)
             Text("Android backup follows your system settings. Downloaded models and device-specific setup data are excluded.", style = MaterialTheme.typography.bodySmall) } }
-        item { ScreenCard { Text("Manage your data", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { viewModel.selectTab(AppTab.MODELS) }) { Text("Model storage") }
-            TextButton(onClick = { viewModel.selectTab(AppTab.CONNECT) }) { Text("App permissions") }
-            Text("Revoking app access prevents new requests.", style = MaterialTheme.typography.bodySmall) } }
         item { TextButton(onClick = { runCatching { uri.openUri("https://haveanidea-privacy-policy.ai.studio") } }) { Text("Privacy policy") } }
     }
 }
@@ -172,11 +157,8 @@ fun AdvancedSettingsScreen(viewModel: AiCoreViewModel) {
     val benchmarking by viewModel.isBenchmarking.collectAsState()
     val parameters by viewModel.generationParams.collectAsState()
     val uri = LocalUriHandler.current
-    var showAssignments by rememberSaveable { mutableStateOf(false) }
-    if (showAssignments) MyAiSetup(viewModel, models, null) { showAssignments = false }
     LazyColumn(Modifier.fillMaxSize().testTag("advanced_list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { TaskResourceSettings(viewModel) }
-        item { TextButton(onClick = { showAssignments = true }) { Text("AI assignments") } }
         item { DetailDisclosure("Model context", "Default context for connected apps") {
             Text("${parameters.contextSize} tokens", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -413,7 +413,7 @@
     "kvBytesPerToken": 12288,
     "recommendedMode": "BALANCED",
     "context": 2048,
-    "manualOnly": true
+    "featured": true
   },
   {
     "name": "Qwen 3.5 4B Q4",
@@ -599,5 +599,54 @@
       "BALANCED",
       "DEEP"
     ]
+  },
+  {
+    "name": "Qwen 3.5 0.8B · LiteRT",
+    "filename": "Qwen3.5-0.8B_int8.litertlm",
+    "architecture": "qwen3_5",
+    "parameters": "0.8B",
+    "quantization": "INT8",
+    "context": 4096,
+    "ramMb": 2600,
+    "bytes": 964566992,
+    "sha256": "25447e2550082aed6145bbc755ec4da5d535f98f6a0c386865fdae2ccb88aed1",
+    "repo": "litert-community/Qwen3.5-0.8B",
+    "revision": "ff11c109e8e56797cd1ee5befa856975bb465afc",
+    "license": "apache-2.0",
+    "tier": "LIGHTWEIGHT",
+    "description": "Small multilingual text model for quick answers and writing. This export uses CPU because its OpenCL graph exceeded safe memory in testing.",
+    "url": "https://huggingface.co/litert-community/Qwen3.5-0.8B/resolve/ff11c109e8e56797cd1ee5befa856975bb465afc/Qwen3.5-0.8B_int8.litertlm",
+    "layers": 24,
+    "kvBytesPerToken": 24576,
+    "dynamicContext": false,
+    "runtimeMaxContext": 4096,
+    "runtimeMemoryFloorMb": 2600,
+    "featured": true,
+    "recommendedMode": "BALANCED"
+  },
+  {
+    "name": "LFM 2.5 2.6B · LiteRT",
+    "filename": "LFM2.5-2.6B_int4.litertlm",
+    "architecture": "lfm2",
+    "parameters": "2.6B",
+    "quantization": "INT4",
+    "context": 4096,
+    "ramMb": 2680,
+    "bytes": 1668151680,
+    "sha256": "d18381eaee160ede8703cab577d6dd7ff22933d0765d6d5bb025a7ddd1f6f3b8",
+    "repo": "litert-community/LFM2.5-2.6B",
+    "revision": "fd806c320e6cefeb6f7834a27d28b967ba3890da",
+    "license": "LFM Open License v1.0",
+    "tier": "BALANCED",
+    "description": "Compact general text model for drafting and summarising. Automatic processing can select its measured LiteRT OpenCL GPU path on compatible devices.",
+    "url": "https://huggingface.co/litert-community/LFM2.5-2.6B/resolve/fd806c320e6cefeb6f7834a27d28b967ba3890da/LFM2.5-2.6B_int4.litertlm",
+    "layers": 30,
+    "kvBytesPerToken": 32768,
+    "dynamicContext": false,
+    "runtimeMaxContext": 4096,
+    "runtimeMemoryFloorMb": 2680,
+    "featured": true,
+    "recommendedMode": "BALANCED",
+    "gpuMemoryFloorMb": 2350
   }
 ]

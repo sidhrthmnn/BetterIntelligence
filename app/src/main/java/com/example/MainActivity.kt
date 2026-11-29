@@ -101,7 +101,7 @@ fun TabContent(tab: AppTab, viewModel: AiCoreViewModel) {
         AppTab.SETTINGS -> SettingsScreen(viewModel)
         AppTab.OPTIMISE -> AutomaticSetupScreen(viewModel)
         AppTab.APPEARANCE -> AppearanceScreen(viewModel)
-        AppTab.PRIVACY -> PrivacyScreen(viewModel)
+        AppTab.PRIVACY -> PrivacyScreen()
         AppTab.ADVANCED -> AdvancedSettingsScreen(viewModel)
     }
 }
