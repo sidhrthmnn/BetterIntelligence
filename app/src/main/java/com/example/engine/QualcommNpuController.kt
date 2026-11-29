@@ -15,6 +15,7 @@ internal class QualcommNpuController(private val hardware: HardwareAccelerationM
 
     suspend fun select(session: LiteRtSession, identity: String, params: GenerationParams,
         status: (String) -> Unit, fallback: (String) -> Unit): ProcessingMode? {
+        val requestedMode = params.processingOverride ?: hardware.mode.value
         val key = key(identity, params.contextSize, params.threads)
         val state = hardware.resources()
         val available = (state.availableMb + session.releasablePrivateMb).coerceAtMost(state.totalMb)
@@ -33,7 +34,7 @@ internal class QualcommNpuController(private val hardware: HardwareAccelerationM
         }
         selector.cached(key, session.supportsGpu, available, session.supportsNpu)?.let { cached ->
             hardware.npuStatus(selector.hasValidatedNpu(key), "Cached Qualcomm runtime/decode validation for this exact model and configuration")
-            val chosen = if (hardware.mode.value == ProcessingMode.NPU && selector.hasValidatedNpu(key)) ProcessingMode.NPU else cached.backend
+            val chosen = if (requestedMode == ProcessingMode.NPU && selector.hasValidatedNpu(key)) ProcessingMode.NPU else cached.backend
             status("${chosen.name} selected from cached CPU/GPU/NPU measurements")
             return chosen.takeIf { it == ProcessingMode.NPU }
         }
@@ -84,7 +85,7 @@ internal class QualcommNpuController(private val hardware: HardwareAccelerationM
         hardware.npuStatus(npuPassed, if (npuPassed) "Qualcomm QNN initialization, short decode and multi-chunk prefill checks passed"
             else "Qualcomm NPU did not pass runtime validation; CPU/GPU remain available where this model includes them")
         check(best != null || session.supportsCpu) { "Qualcomm NPU could not execute this NPU-only model safely. Select the standard CPU/GPU model. ${selector.failureReason(key)}" }
-        val chosen = if (hardware.mode.value == ProcessingMode.NPU && npuPassed) ProcessingMode.NPU else best?.backend
+        val chosen = if (requestedMode == ProcessingMode.NPU && npuPassed) ProcessingMode.NPU else best?.backend
         status("${chosen?.name ?: "CPU"} selected after measured correctness, latency, memory and thermal checks")
         return chosen.takeIf { it == ProcessingMode.NPU }
     }

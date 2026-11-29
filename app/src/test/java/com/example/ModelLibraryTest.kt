@@ -189,10 +189,12 @@ class ModelLibraryTest {
 
     @Test fun availableLibraryFilesHaveRealGgufMetadata() {
         val models = ModelLibrary.read(ApplicationProvider.getApplicationContext())
-        for ((index, model) in models.withIndex()) {
+        val requiredFixtures = setOf("SmolLM2-360M-Instruct-Q4_K_M.gguf", "gemma-3-1b-it-Q4_K_M.gguf",
+            "qwen2.5-0.5b-instruct-q4_k_m.gguf", "smollm2-135m-instruct-q4_k_m.gguf")
+        assertTrue(models.map { it.filename }.containsAll(requiredFixtures))
+        for (model in models) {
             val file = java.io.File("../models", model.filename)
-            // Four legacy weights are in Git LFS. New catalog weights are optional local downloads.
-            if (index < 4) assertTrue("Missing ${model.filename}; run git lfs pull", file.isFile)
+            if (model.filename in requiredFixtures) assertTrue("Missing ${model.filename}; run git lfs pull", file.isFile)
             if (!file.isFile) continue
             if (model.filename.endsWith(".litertlm")) continue // These packages need the real LiteRT runtime, not a GGUF parser.
             val metadata = GgufParser().parseFromFile(file).getOrThrow()

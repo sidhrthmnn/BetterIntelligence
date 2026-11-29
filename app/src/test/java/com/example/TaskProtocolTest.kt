@@ -62,7 +62,7 @@ class TaskProtocolTest {
         assertTrue(TaskType.IMAGE_UNDERSTANDING in TaskModels.capabilities(small))
         assertFalse(TaskType.AUDIO_UNDERSTANDING in TaskModels.capabilities(small))
         assertTrue(TaskModels.estimateMb(small, TaskType.IMAGE_UNDERSTANDING) < TaskModels.estimateMb(large, TaskType.IMAGE_UNDERSTANDING))
-        assertFalse(ModelLibrary.visibleInLibrary(all.first()))
+        assertFalse(ModelLibrary.visibleInLibrary(all.single { it.filename == "smollm2-135m-instruct-q4_k_m.gguf" }))
     }
 
     @Test fun rejectsUnpinnedLiteRtAndFreeProjectors() {

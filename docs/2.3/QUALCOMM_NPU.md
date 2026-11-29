@@ -1,18 +1,16 @@
-# Qualcomm QNN NPU integration — physical validation pending
+# Qualcomm QNN NPU integration
 
-BI now has a real LiteRT-LM `Backend.NPU(nativeLibraryDir)` execution path using Qualcomm QNN/QAIRT HTP. It is **opt-in at build time**, off in ordinary builds and Play releases until physical validation succeeds. No NPU speed or correctness result is claimed. CPU/Vulkan GGUF and CPU/OpenCL LiteRT remain the default.
+The release branch includes LiteRT-LM 0.20, Qualcomm QNN 2.50 and the pinned LiteRT Dispatch 2.4 Android libraries. Use `-PbiQualcommNpu=false` for builds without QNN. An NPU requires a compatible LiteRT text export compiled for the device and a successful decode on that hardware. GGUF uses CPU, OpenCL or Vulkan.
 
 ## Packaging
 
-Build with Java 21 and `-PbiQualcommNpu=true --no-configuration-cache`. Gradle resolves official `com.qualcomm.qti:qnn-runtime:2.44.0` from Maven Central and verifies SHA-256 `a6b9b9f07f7cb968a9df70d83b032463975a90317a366b1c559bcb7f4532b4e3`. It extracts only HTP, QNN System, v79 Stub and v79 Skel, preserving LICENSE and NOTICE in app assets. Unused GPU/DSP and on-device compiler libraries are omitted; this is an AOT model path.
-
-The dispatch bridge comes from Google's [official Gemma 3 NPU sample](https://github.com/google-ai-edge/litert-samples/tree/9ec0c9c0377cf59f84d5000bebd049c98f291e72/samples/litert/qualcomm/gemma3/npu), pinned to that revision and SHA-256 `9c039e24d7b80c5a213455cb29f9c2766125dca5f135fa9111c3ef224792e95f`. Its Apache license is included. Binaries stay in generated outputs, not Git or standalone distribution. Android AArch64 runtime/dispatch ELF LOAD alignment was inspected as 16 KB; the separate Hexagon skel is not an Android AArch64 executable.
+Use Java 21 and `--no-configuration-cache`. Gradle verifies both Maven artifacts and extracts only the required dispatch, HTP, system, stub and Hexagon v79 libraries. The notices are included in the app’s license assets.
 
 Libraries are extracted into the app native library directory. `libcdsprpc.so` is an optional OEM driver dependency. The x86_64/older Android CPU/GPU paths remain available.
 
 ## Compatibility and selection
 
-Eligibility requires the validation build, ARM64 Android 12+, `Build.SOC_MODEL` SM8750, text-model metadata declaring NPU / QUALCOMM / the same SM8750, all packaged libraries, and a resolvable FastRPC driver. Branding and filenames do not prove compatibility. Only v79/SM8750 is initially packaged; other Snapdragon generations need their own tested runtime profile.
+Eligibility requires a QNN-enabled build, ARM64 Android 12+, `Build.SOC_MODEL` SM8750, text-model metadata declaring NPU / QUALCOMM / the same SM8750, all packaged libraries, and a resolvable FastRPC driver. Branding and filenames do not prove compatibility. Only v79/SM8750 is initially packaged; other Snapdragon generations need their own tested runtime profile.
 
 The existing process-wide lifecycle gate protects the single shared session, including external Binder clients. AIDL stays unchanged. Switching happens between requests. A standard GGUF or CPU/GPU LiteRT file does not gain an NPU graph from QNN.
 
@@ -24,9 +22,9 @@ RAM remains shared; admission includes weights, context/KV, runtime and FastRPC 
 
 Google's [Gemma 3 1B IT](https://huggingface.co/litert-community/Gemma3-1B-IT/tree/d448835d84411a08f577e25f3afebe528402d73b) includes `Gemma3-1B-IT_q4_ekv1280_sm8750.litertlm`, 689,291,264 bytes, SHA-256 `1904ceff9591e7a140df3a672c800e8e7bee8337526484b00f69ccef4fa2d60a`. Obtain access through the publisher's Gemma license/access flow before staging/importing it. BI does not silently download or convert it, and it is not an ordinary recommended catalog entry yet.
 
-Gemma 4's previously published SM8750 artifact was removed from its current listing; upstream reports also include runtime-version and correctness problems. It is not presented as validated. Existing Gemma 4 CPU/GPU files keep their current paths.
+Google’s [archived Gemma 4 E2B SM8750 export](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/blob/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it_qualcomm_sm8750.litertlm) has SHA-256 `41dd675fbe735b6029012b5576a5716bac614fd8156de0128db4c9dff3cebd4e` and a fixed 4,096-token allocation. The HONOR admission check stopped this file before decode due to available RAM. This test candidate is separate from the standard CPU/GPU Gemma 4 packages.
 
-## Physical checklist before Play enablement
+## Physical validation
 
 1. Connect the unlocked HONOR SM8750 phone. Build isolated app/test packages with `-PbiValidationPackage=true -PbiIpcValidation=true -PbiQualcommNpu=true --no-configuration-cache`. Preserve the Play app and data.
 2. Stage the exact licensed model in the validation app's `files/models/`, verify its full checksum, and run:
@@ -40,4 +38,4 @@ adb shell am instrument -w -r -e testQualcommNpu true -e npuModel Gemma3-1B-IT_q
 
 Unit tests/emulator checks can verify rejection, SoC mismatch, cache invalidation, cooldown and preserved CPU/Binder behavior. They cannot establish Qualcomm NPU speed or correctness.
 
-References: [Google NPU LLM guide](https://developers.google.com/edge/litert/next/litert_lm_npu), [Kotlin API](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md), [Qualcomm runtime Maven distribution](https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.44.0/).
+References: [Google NPU LLM guide](https://developers.google.com/edge/litert/next/litert_lm_npu), [Kotlin API](https://github.com/google-ai-edge/LiteRT-LM/blob/main/docs/api/kotlin/getting_started.md), [Qualcomm runtime Maven distribution](https://repo.maven.apache.org/maven2/com/qualcomm/qti/qnn-runtime/2.50.0/).

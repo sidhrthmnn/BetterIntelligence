@@ -14,7 +14,7 @@ internal data class NpuCompatibility(val compatible: Boolean, val reason: String
 
 /** Compatibility is only eligibility for a real load/decode test, never a claim of acceleration. */
 internal object QualcommNpuSupport {
-    const val RUNTIME = "litertlm-0.20.0-qnn-2.50.0-v79-dispatch-2.4.0-policy-2"
+    const val RUNTIME = "litertlm-0.20.0-qnn-2.50.0-v79-dispatch-2.4.0-policy-3"
     val libraries = listOf("libLiteRtDispatch_Qualcomm.so", "libQnnHtp.so", "libQnnSystem.so",
         "libQnnHtpV79Stub.so", "libQnnHtpV79Skel.so")
 
@@ -62,6 +62,11 @@ internal object QualcommNpuSupport {
             NpuCompatibility(false, "Qualcomm FastRPC driver cannot be loaded: ${failure.message.orEmpty().take(160)}")
         }
     }
+
+    fun canStart(compatible: Boolean, mode: ProcessingMode, lowMemory: Boolean, thermal: Int,
+        estimatedMb: Long, budgetMb: Long, blocked: Boolean): Boolean =
+        compatible && (mode == ProcessingMode.AUTO || mode == ProcessingMode.NPU) &&
+            !lowMemory && thermal < 3 && estimatedMb <= budgetMb && !blocked
 
     // Shared RAM also backs QNN/FastRPC buffers; an NPU creates no extra memory.
     fun memoryMb(bytes: Long, allocationContext: Int): Long =

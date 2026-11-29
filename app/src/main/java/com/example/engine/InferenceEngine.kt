@@ -318,25 +318,32 @@ class InferenceEngine internal constructor(private val context: android.content.
                 resources.thermal < 3 && !selector.blocked(selectionKey, available) && selector.hasValidatedGpu(selectionKey) &&
                 (loadingMode == ProcessingMode.GPU || cached?.backend == ProcessingMode.GPU)) ProcessingMode.GPU else ProcessingMode.CPU
             val npuKey = npuController.key(key, loadContext, threads)
+            val allocationContext = candidate.allocationContext(loadContext)
+            val budget = ModelMemoryPlanner.budget(resources.totalMb, available)
+            val npuMemory = QualcommNpuSupport.memoryMb(file.length(), allocationContext)
+            val npuAllowed = QualcommNpuSupport.canStart(candidate.supportsNpu, loadingMode,
+                resources.lowMemory, resources.thermal, npuMemory, budget, selector.blocked(npuKey, available))
             if (!candidate.supportsCpu) {
-                check(candidate.supportsNpu && !selector.blocked(npuKey)) { "NPU-only model cannot load: ${selector.failureReason(npuKey).ifBlank { candidate.npuReason }}. Select a standard CPU/GPU model." }
+                check(npuAllowed) {
+                    "This compiled model needs a matching Qualcomm NPU and about $npuMemory MB of shared RAM. " +
+                        "$budget MB safely available. " + selector.failureReason(npuKey).ifBlank { candidate.npuReason }
+                }
+                preferred = ProcessingMode.NPU
+            } else if (npuAllowed && (loadingMode == ProcessingMode.NPU ||
+                    selector.cached(npuKey, candidate.supportsGpu, available, npuAvailable = true)?.backend == ProcessingMode.NPU)) {
                 preferred = ProcessingMode.NPU
             }
-            val allocationContext = candidate.allocationContext(loadContext)
-            var estimate = catalogModel?.let { ModelLibrary.memoryEstimate(it, allocationContext, if (preferred == ProcessingMode.GPU) Int.MAX_VALUE else 0) }
-                ?: ModelMemoryPlanner.estimate(file.length(), allocationContext, 524288L, if (preferred == ProcessingMode.GPU) 1 else 0, 1)
-            val budget = ModelMemoryPlanner.budget(resources.totalMb, available)
-            if (preferred == ProcessingMode.NPU) check(!resources.lowMemory && resources.thermal < 3 &&
-                QualcommNpuSupport.memoryMb(file.length(), allocationContext) <= budget) {
-                "Compiled NPU model needs about ${QualcommNpuSupport.memoryMb(file.length(), allocationContext)} MB of shared RAM; $budget MB safely available. Free memory or select a smaller CPU/GPU model."
+            fun memoryFor(mode: ProcessingMode): Long {
+                if (mode == ProcessingMode.NPU) return npuMemory
+                val layers = if (mode == ProcessingMode.GPU) Int.MAX_VALUE else 0
+                return catalogModel?.let { ModelLibrary.memoryEstimate(it, allocationContext, layers).totalMb }
+                    ?: ModelMemoryPlanner.estimate(file.length(), allocationContext, 524288L, layers, 1).totalMb
             }
-            if (preferred == ProcessingMode.GPU && estimate.totalMb > budget) {
-                preferred = ProcessingMode.CPU
-                estimate = catalogModel?.let { ModelLibrary.memoryEstimate(it, allocationContext) }
-                    ?: ModelMemoryPlanner.estimate(file.length(), allocationContext, 524288L)
-            }
-            check(!resources.lowMemory && estimate.totalMb <= budget) {
-                "LiteRT model needs about ${estimate.totalMb} MB (request $loadContext tokens; allocation $allocationContext); $budget MB safely available. Fixed-context packages may not use less RAM at a smaller request size."
+            if (preferred == ProcessingMode.GPU && memoryFor(preferred) > budget) preferred = ProcessingMode.CPU
+            val required = memoryFor(preferred)
+            check(!resources.lowMemory && required <= budget) {
+                "LiteRT model needs about $required MB for $preferred (request $loadContext tokens; " +
+                    "allocation $allocationContext); $budget MB safely available."
             }
             owner?.clearModelState()
             runtime.release()
@@ -346,9 +353,9 @@ class InferenceEngine internal constructor(private val context: android.content.
             if (loadedBackend == ProcessingMode.NPU) selector.beginNpuAttempt(npuKey)
             try {
                 candidate.prepare(loadedBackend, threads, loadContext)
-                if (loadedBackend == ProcessingMode.GPU) {
+                if (loadedBackend == ProcessingMode.GPU || loadedBackend == ProcessingMode.NPU) {
                     val initialized = hardware.resources()
-                    check(!initialized.lowMemory && initialized.availableMb >= 512 && initialized.thermal < 3) { "Memory or thermal pressure after cached GPU initialization" }
+                    check(!initialized.lowMemory && initialized.availableMb >= 512 && initialized.thermal < 3) { "Memory or thermal pressure after $loadedBackend initialization" }
                 }
             }
             catch (failure: Exception) {

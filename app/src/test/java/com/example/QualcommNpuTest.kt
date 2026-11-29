@@ -30,6 +30,21 @@ class QualcommNpuTest {
         assertTrue(compatible(model = "SM8850").reason.contains("SM8850"))
     }
 
+    @Test fun initialNpuLoadRequiresCompatibleModeAndCurrentHeadroom() {
+        fun allowed(mode: ProcessingMode = ProcessingMode.AUTO, lowMemory: Boolean = false,
+            thermal: Int = 0, budget: Long = 4000, blocked: Boolean = false) =
+            QualcommNpuSupport.canStart(true, mode, lowMemory, thermal, 3600, budget, blocked)
+
+        assertTrue(allowed())
+        assertTrue(allowed(mode = ProcessingMode.NPU))
+        assertFalse(allowed(mode = ProcessingMode.CPU))
+        assertFalse(allowed(mode = ProcessingMode.GPU))
+        assertFalse(allowed(lowMemory = true))
+        assertFalse(allowed(thermal = 3))
+        assertFalse(allowed(budget = 3599))
+        assertFalse(allowed(blocked = true))
+    }
+
     @Test fun cpuAndNpuShareMemoryAndBadProbeOutputsNeverPass() {
         assertTrue(QualcommNpuSupport.memoryMb(700L shl 20, 1280) > 700 + 1280 / 2)
         assertTrue(QualcommNpuSupport.memoryMb(700L shl 20, 2048) > QualcommNpuSupport.memoryMb(700L shl 20, 1280))
