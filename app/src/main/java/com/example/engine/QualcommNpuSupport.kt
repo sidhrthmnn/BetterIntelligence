@@ -14,7 +14,7 @@ internal data class NpuCompatibility(val compatible: Boolean, val reason: String
 
 /** Compatibility is only eligibility for a real load/decode test, never a claim of acceleration. */
 internal object QualcommNpuSupport {
-    const val RUNTIME = "litertlm-0.18.0-qnn-2.44.0-v79-dispatch-9c039e24-policy-1"
+    const val RUNTIME = "litertlm-0.20.0-qnn-2.50.0-v79-dispatch-2.4.0-policy-2"
     val libraries = listOf("libLiteRtDispatch_Qualcomm.so", "libQnnHtp.so", "libQnnSystem.so",
         "libQnnHtpV79Stub.so", "libQnnHtpV79Skel.so")
 

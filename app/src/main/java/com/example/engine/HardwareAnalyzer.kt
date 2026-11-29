@@ -117,6 +117,40 @@ data class ModelRecommendation(
 
 object HardwareAnalyzer {
 
+    internal fun effectiveAvailableRamMb(
+        totalRamMb: Long,
+        amAvailMb: Long,
+        isLowMemory: Boolean,
+        procMemTotalMb: Long,
+        procMemAvailableMb: Long,
+        procSwapFreeMb: Long
+    ): Long {
+        if (isLowMemory) return amAvailMb
+        val procMatches = procMemTotalMb > 0L &&
+            kotlin.math.abs(procMemTotalMb - totalRamMb) <= maxOf(512L, totalRamMb / 10L)
+        val kernelAvailMb = if (procMatches) maxOf(amAvailMb, procMemAvailableMb) else amAvailMb
+        val reclaimableBgMb = if (
+            procMatches && totalRamMb >= 10_000L &&
+            kernelAvailMb >= 1_800L && procSwapFreeMb >= 2_048L
+        ) minOf(1_536L, (totalRamMb * 0.14).toLong()) else 0L
+        return minOf((totalRamMb * 0.72).toLong(), kernelAvailMb + reclaimableBgMb)
+            .coerceAtLeast(amAvailMb)
+    }
+
+    private fun readProcMemInfoMb(): Triple<Long, Long, Long> = runCatching {
+        var memTotalKb = 0L
+        var memAvailableKb = 0L
+        var swapFreeKb = 0L
+        File("/proc/meminfo").forEachLine { line ->
+            when {
+                line.startsWith("MemTotal:") -> memTotalKb = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: 0L
+                line.startsWith("MemAvailable:") -> memAvailableKb = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: 0L
+                line.startsWith("SwapFree:") -> swapFreeKb = line.substringAfter(':').trim().substringBefore(' ').toLongOrNull() ?: 0L
+            }
+        }
+        Triple(memTotalKb / 1024L, memAvailableKb / 1024L, swapFreeKb / 1024L)
+    }.getOrDefault(Triple(0L, 0L, 0L))
+
     /**
      * Detects total and available system RAM in Megabytes.
      */
@@ -126,7 +160,11 @@ object HardwareAnalyzer {
         actManager?.getMemoryInfo(memInfo)
 
         val totalRamMb = (memInfo.totalMem / (1024 * 1024)).coerceAtLeast(0L)
-        val availRamMb = (memInfo.availMem / (1024 * 1024)).coerceAtLeast(0L)
+        val amAvailMb = (memInfo.availMem / (1024 * 1024)).coerceAtLeast(0L)
+        val (procTotalMb, procAvailMb, procSwapFreeMb) = readProcMemInfoMb()
+        val availRamMb = effectiveAvailableRamMb(
+            totalRamMb, amAvailMb, memInfo.lowMemory, procTotalMb, procAvailMb, procSwapFreeMb
+        )
         val usedRamMb = (totalRamMb - availRamMb).coerceAtLeast(0L)
         val usedRamPercent = (((totalRamMb - availRamMb).toDouble() / totalRamMb.coerceAtLeast(1)) * 100).roundToInt().coerceIn(0, 100)
 

@@ -61,6 +61,12 @@ class AccelerationTest {
         assertEquals(cpu, SmartBackendSelector.choose(listOf(cpu, sample(ProcessingMode.GPU, 100f).copy(stable = false))))
     }
 
+    @Test fun coldOpenClShaderCompileDoesNotPreventSelectingFasterGpu() {
+        val cpu = BackendMeasurement(ProcessingMode.CPU, 0, 4, 8.32f, 2152, 2913f, 0, 0, 0, 0f, true)
+        val openClGpu = BackendMeasurement(ProcessingMode.GPU, 24, 4, 13.50f, 878, 1541f, 43_787L, 0, 0, 0f, true)
+        assertEquals(ProcessingMode.GPU, SmartBackendSelector.choose(listOf(cpu, openClGpu))!!.backend)
+    }
+
     @Test fun aSecondFacadeDoesNotMistakeALiveGpuAttemptForAPreviousProcessCrash() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val preferences = context.getSharedPreferences("backend_decisions", 0)
@@ -281,6 +287,36 @@ class AccelerationTest {
             assertEquals(2, runtime.loads.size)
             assertEquals(1, runtime.models)
         } finally { engine.unloadActiveModel() }
+    }
+
+    @Test fun flagshipEffectiveAvailableRamHonorsReclaimableCacheOnlyWhenHealthy() {
+        // 12 GB flagship (HONOR SM8750 profile) with warm page/zRAM reclaimable cache
+        val boosted = HardwareAnalyzer.effectiveAvailableRamMb(
+            totalRamMb = 11238L,
+            amAvailMb = 2400L,
+            isLowMemory = false,
+            procMemTotalMb = 11238L,
+            procMemAvailableMb = 2956L,
+            procSwapFreeMb = 21456L
+        )
+        assertEquals(4492L, boosted)
+        assertTrue(ModelMemoryPlanner.budget(11238L, boosted) >= 3900L)
+
+        // Suppressed under OS low-memory pressure
+        assertEquals(
+            2400L,
+            HardwareAnalyzer.effectiveAvailableRamMb(11238L, 2400L, true, 11238L, 2956L, 21456L)
+        )
+        // Untouched when /proc/meminfo comes from a mismatched host/mocked environment
+        assertEquals(
+            3072L,
+            HardwareAnalyzer.effectiveAvailableRamMb(8192L, 3072L, false, 65536L, 32000L, 16000L)
+        )
+        // Untouched on 4/6/8 GB devices
+        assertEquals(
+            3072L,
+            HardwareAnalyzer.effectiveAvailableRamMb(8192L, 3072L, false, 8192L, 3000L, 8192L)
+        )
     }
 
     private class FakeRuntime(val gpu: Boolean, val gpuFails: Boolean = false, val executionFails: Boolean = false,

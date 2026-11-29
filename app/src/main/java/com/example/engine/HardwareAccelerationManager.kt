@@ -18,10 +18,11 @@ data class AccelerationCapabilities(
     val cores: Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
     val cpuInstructions: String = "", val cpuBuild: String = "",
     val gpuAvailable: Boolean = false, val gpuName: String = "",
-    val gpuReason: String = "Checking packaged Vulkan runtime…",
+    val gpuReason: String = "Checking packaged OpenCL/Vulkan GPU runtimes…",
     val gpuFreeBytes: Long = 0, val gpuTotalBytes: Long = 0,
     val npuAvailable: Boolean = false,
-    val npuReason: String = "Select a matching compiled Qualcomm NPU LiteRT model in a validation build. GGUF uses CPU/Vulkan."
+    val npuReason: String = "Select a matching compiled Qualcomm NPU LiteRT model. GGUF uses CPU/OpenCL/Vulkan.",
+    val gpuBackend: String = ""
 )
 
 data class ResourceState(
@@ -55,14 +56,16 @@ class HardwareAccelerationManager(private val context: Context? = null) {
         val flags = runCatching { File("/proc/cpuinfo").useLines { lines ->
             lines.firstOrNull { it.startsWith("Features") || it.startsWith("flags") }?.substringAfter(':')?.trim().orEmpty()
         } }.getOrDefault("")
+        val gpuAvailable = j.optBoolean("gpuAvailable")
         _capabilities.value = AccelerationCapabilities(cpuInstructions = flags, cpuBuild = j.optString("cpuBuild"),
-            gpuAvailable = j.optBoolean("gpuAvailable"), gpuName = j.optString("gpuName"), gpuReason = j.optString("gpuReason"),
-            gpuFreeBytes = j.optLong("gpuFreeBytes"), gpuTotalBytes = j.optLong("gpuTotalBytes"))
+            gpuAvailable = gpuAvailable, gpuName = j.optString("gpuName"), gpuReason = j.optString("gpuReason"),
+            gpuFreeBytes = j.optLong("gpuFreeBytes"), gpuTotalBytes = j.optLong("gpuTotalBytes"),
+            gpuBackend = j.optString("gpuBackend").ifBlank { if (gpuAvailable) "Vulkan" else "" })
     }
-    internal fun markUnavailable(reason: String) { _capabilities.value = _capabilities.value.copy(gpuAvailable = false, gpuReason = reason) }
+    internal fun markUnavailable(reason: String) { _capabilities.value = _capabilities.value.copy(gpuAvailable = false, gpuReason = reason, gpuBackend = "") }
     internal fun liteRtGpuStatus(available: Boolean, reason: String) {
         _capabilities.value = _capabilities.value.copy(gpuAvailable = available, gpuName = "LiteRT OpenCL",
-            gpuReason = reason, gpuFreeBytes = 0, gpuTotalBytes = 0)
+            gpuReason = reason, gpuFreeBytes = 0, gpuTotalBytes = 0, gpuBackend = if (available) "OpenCL" else "")
     }
     internal fun npuStatus(validated: Boolean, reason: String) {
         _capabilities.value = _capabilities.value.copy(npuAvailable = validated, npuReason = reason)

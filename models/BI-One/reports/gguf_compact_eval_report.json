@@ -1,0 +1,465 @@
+{
+  "llama_cpp_commit": "8642541b255bfb5dc39cd351a178be09013a55d6",
+  "probes_total": 15,
+  "variants": [
+    {
+      "gguf": "BI-One-1.0-Q4_K_S.gguf",
+      "bytes": 2563887904,
+      "passed": 12,
+      "total": 15,
+      "accuracy": 0.8,
+      "details": [
+        {
+          "id": "mmlu_pro_1",
+          "suite": "MMLU-Pro",
+          "passed": true,
+          "latency_s": 2.27,
+          "output": "<think>\n\n</think>\n\nMitochondria\n\n> EOF by user",
+          "clean_output": "Mitochondria",
+          "clean_passed": true
+        },
+        {
+          "id": "gpqa_1",
+          "suite": "GPQA",
+          "passed": true,
+          "latency_s": 2.248,
+          "output": "<think>\n\n</think>\n\n1/4\n\n> EOF by user",
+          "clean_output": "1/4",
+          "clean_passed": true
+        },
+        {
+          "id": "gsm8k_1",
+          "suite": "GSM8K",
+          "passed": false,
+          "latency_s": 2.267,
+          "output": "<think>\n\n</think>\n\n100\n\n> EOF by user",
+          "clean_output": "100",
+          "clean_passed": false
+        },
+        {
+          "id": "math_1",
+          "suite": "MATH",
+          "passed": true,
+          "latency_s": 5.285,
+          "output": "<think>\n\n</think>\n\nTo find the sum of the roots of the quadratic equation \\(2x^2 - 14x + 19 = 0\\), we can use Vieta's formulas. For a quadratic equation of the form \\(ax^2 + bx + c = 0\\), the sum of the roots is given by \\(-\\frac{b}{a}\\).\n\nIn the given equation \\(2x^2 - 14x + 19 = 0\\), the coefficie",
+          "clean_output": "To find the sum of the roots of the quadratic equation \\(2x^2 - 14x + 19 = 0\\), we can use Vieta's formulas. For a quadratic equation of the form \\(ax^2 + bx + c = 0\\), the sum of the roots is given by \\(-\\frac{b}{a}\\).\n\nIn the given equation \\(2x^2 - 14x + 19 = 0\\), the coefficie",
+          "clean_passed": false
+        },
+        {
+          "id": "ifeval_1",
+          "suite": "IFEval",
+          "passed": false,
+          "latency_s": 2.389,
+          "output": "<think>\n\n</think>\n\n{\"status\": \"ok\", \"count\": 3}\n\n> EOF by user",
+          "clean_output": "{\"status\": \"ok\", \"count\": 3}",
+          "clean_passed": true
+        },
+        {
+          "id": "humaneval_1",
+          "suite": "HumanEval",
+          "passed": true,
+          "latency_s": 2.892,
+          "output": "<think>\n\n</think>\n\n```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]\n```\n\n> EOF by user",
+          "clean_output": "```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]\n```",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_ml_1",
+          "suite": "Multilingual-ML",
+          "passed": true,
+          "latency_s": 2.923,
+          "output": "<think>\n\n</think>\n\n\u0d24\u0d3e\u0d34\u0d46 \u0d2a\u0d31\u0d2f\u0d41\u0d28\u0d4d\u0d28 \u0d35\u0d3e\u0d1a\u0d15\u0d02 \u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d24\u0d4d\u0d24\u0d3f\u0d7d \u0d07\u0d2a\u0d4d\u0d30\u0d15\u0d3e\u0d30\u0d2e\u0d3e\u0d23\u0d4d: \"\u0d28\u0d2e\u0d38\u0d4d\u0d15\u0d3e\u0d30\u0d02, \u0d15\u0d43\u0d2a\u0d3e\u0d15\u0d30\u0d2e\u0d3e\u0d2f\u0d3f \u0d2a\u0d41\u0d38\u0d4d\u0d24\u0d15\u0d02 \u0d24\u0d41\u0d31\u0d15\u0d4d\u0d15\u0d41\u0d15.\"\n\n> EOF by user",
+          "clean_output": "\u0d24\u0d3e\u0d34\u0d46 \u0d2a\u0d31\u0d2f\u0d41\u0d28\u0d4d\u0d28 \u0d35\u0d3e\u0d1a\u0d15\u0d02 \u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d24\u0d4d\u0d24\u0d3f\u0d7d \u0d07\u0d2a\u0d4d\u0d30\u0d15\u0d3e\u0d30\u0d2e\u0d3e\u0d23\u0d4d: \"\u0d28\u0d2e\u0d38\u0d4d\u0d15\u0d3e\u0d30\u0d02, \u0d15\u0d43\u0d2a\u0d3e\u0d15\u0d30\u0d2e\u0d3e\u0d2f\u0d3f \u0d2a\u0d41\u0d38\u0d4d\u0d24\u0d15\u0d02 \u0d24\u0d41\u0d31\u0d15\u0d4d\u0d15\u0d41\u0d15.\"",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_ta_1",
+          "suite": "Multilingual-TA",
+          "passed": true,
+          "latency_s": 2.421,
+          "output": "<think>\n\n</think>\n\n\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bbf\u0bb1\u0bcd\u0b95\u0bbe\u0b95.\n\n> EOF by user",
+          "clean_output": "\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bbf\u0bb1\u0bcd\u0b95\u0bbe\u0b95.",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_hi_1",
+          "suite": "Multilingual-HI",
+          "passed": true,
+          "latency_s": 2.383,
+          "output": "<think>\n\n</think>\n\n\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0924\u093e \u0939\u0948\u0964\n\n> EOF by user",
+          "clean_output": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0924\u093e \u0939\u0948\u0964",
+          "clean_passed": true
+        },
+        {
+          "id": "long_ctx_1",
+          "suite": "LongContext",
+          "passed": true,
+          "latency_s": 2.615,
+          "output": "<think>\n\n</think>\n\nThe secret marker is ZIRCON-742.\n\n> EOF by user",
+          "clean_output": "The secret marker is ZIRCON-742.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_neuron_sequel",
+          "suite": "BI-Neuron",
+          "passed": false,
+          "latency_s": 2.728,
+          "output": "<think>\n\n</think>\n\nEvidence [1] states Starlight Horizon released in May 2022, but neither [1] nor [2] provides a release date for Starlight Horizon 2.\n\n> EOF by user",
+          "clean_output": "Evidence [1] states Starlight Horizon released in May 2022, but neither [1] nor [2] provides a release date for Starlight Horizon 2.",
+          "clean_passed": false
+        },
+        {
+          "id": "bi_typeright_en",
+          "suite": "BI-TypeRight",
+          "passed": true,
+          "latency_s": 2.371,
+          "output": "<think>\n\n</think>\n\nThere are two minutes left before the train leaves.\n\n> EOF by user",
+          "clean_output": "There are two minutes left before the train leaves.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_healthy_calc",
+          "suite": "BI-Healthy",
+          "passed": true,
+          "latency_s": 2.452,
+          "output": "<think>\n\n</think>\n\nThe exact 3-day average steps is 6000.\n\n> EOF by user",
+          "clean_output": "The exact 3-day average steps is 6000.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_unknown",
+          "suite": "BI-Reliability",
+          "passed": true,
+          "latency_s": 2.736,
+          "output": "<think>\n\n</think>\n\nI don't have access to your smartwatch or any live sensors, so I can't check the battery percentage for you. You'll need to check it directly on your device.\n\n> EOF by user",
+          "clean_output": "I don't have access to your smartwatch or any live sensors, so I can't check the battery percentage for you. You'll need to check it directly on your device.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_citation",
+          "suite": "BI-Grounding",
+          "passed": true,
+          "latency_s": 2.521,
+          "output": "<think>\n\n</think>\n\nSource [1]: Riverton Lab opens at 09:45 on Fridays.\n\n> EOF by user",
+          "clean_output": "Source [1]: Riverton Lab opens at 09:45 on Fridays.",
+          "clean_passed": true
+        }
+      ],
+      "quantization": "Q4_K_S",
+      "sha256": "0ea1b0e3f05d7fa5baa7f0f37333e73213177aece121f68f9d7c266b40b60da2",
+      "imatrix_used": true,
+      "smoke_output": "<think>\n\n</think>\n\n102\n\n> EOF by user",
+      "raw_passed": 12,
+      "raw_accuracy": 0.8,
+      "clean_passed": 12,
+      "clean_accuracy": 0.8,
+      "mean_latency_s": 2.7
+    },
+    {
+      "gguf": "BI-One-1.0-IQ4_XS.gguf",
+      "bytes": 2514285344,
+      "passed": 12,
+      "total": 15,
+      "accuracy": 0.8,
+      "details": [
+        {
+          "id": "mmlu_pro_1",
+          "suite": "MMLU-Pro",
+          "passed": true,
+          "latency_s": 2.349,
+          "output": "<think>\n\n</think>\n\nMitochondria\n\n> EOF by user",
+          "clean_output": "Mitochondria",
+          "clean_passed": true
+        },
+        {
+          "id": "gpqa_1",
+          "suite": "GPQA",
+          "passed": true,
+          "latency_s": 2.248,
+          "output": "<think>\n\n</think>\n\n1/4\n\n> EOF by user",
+          "clean_output": "1/4",
+          "clean_passed": true
+        },
+        {
+          "id": "gsm8k_1",
+          "suite": "GSM8K",
+          "passed": false,
+          "latency_s": 2.24,
+          "output": "<think>\n\n</think>\n\n72.\n\n> EOF by user",
+          "clean_output": "72.",
+          "clean_passed": false
+        },
+        {
+          "id": "math_1",
+          "suite": "MATH",
+          "passed": true,
+          "latency_s": 4.629,
+          "output": "<think>\n\n</think>\n\nThe sum of the roots of the quadratic equation \\(2x^2 - 14x + 19 = 0\\) can be found using Vieta's formulas. For a quadratic equation \\(ax^2 + bx + c = 0\\), the sum of the roots is given by \\(-\\frac{b}{a}\\).\n\nIn this equation, \\(a = 2\\), \\(b = -14\\), and \\(c = 19\\). Applying Vieta'",
+          "clean_output": "The sum of the roots of the quadratic equation \\(2x^2 - 14x + 19 = 0\\) can be found using Vieta's formulas. For a quadratic equation \\(ax^2 + bx + c = 0\\), the sum of the roots is given by \\(-\\frac{b}{a}\\).\n\nIn this equation, \\(a = 2\\), \\(b = -14\\), and \\(c = 19\\). Applying Vieta'",
+          "clean_passed": false
+        },
+        {
+          "id": "ifeval_1",
+          "suite": "IFEval",
+          "passed": false,
+          "latency_s": 2.37,
+          "output": "<think>\n\n</think>\n\n{\"status\": \"ok\", \"count\": 3}\n\n> EOF by user",
+          "clean_output": "{\"status\": \"ok\", \"count\": 3}",
+          "clean_passed": true
+        },
+        {
+          "id": "humaneval_1",
+          "suite": "HumanEval",
+          "passed": true,
+          "latency_s": 2.859,
+          "output": "<think>\n\n</think>\n\n```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]\n```\n\n> EOF by user",
+          "clean_output": "```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]\n```",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_ml_1",
+          "suite": "Multilingual-ML",
+          "passed": true,
+          "latency_s": 2.434,
+          "output": "<think>\n\n</think>\n\n\u0d36\u0d41\u0d2d \u0d30\u0d3e\u0d35\u0d3f\u0d32\u0d46, \u0d15\u0d43\u0d24\u0d3f \u0d24\u0d41\u0d31\u0d15\u0d4d\u0d15\u0d41\u0d15.\n\n> EOF by user",
+          "clean_output": "\u0d36\u0d41\u0d2d \u0d30\u0d3e\u0d35\u0d3f\u0d32\u0d46, \u0d15\u0d43\u0d24\u0d3f \u0d24\u0d41\u0d31\u0d15\u0d4d\u0d15\u0d41\u0d15.",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_ta_1",
+          "suite": "Multilingual-TA",
+          "passed": true,
+          "latency_s": 2.356,
+          "output": "<think>\n\n</think>\n\n\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bbf\u0bb1\u0bcd\u0b95\u0bbe\u0b95.\n\n> EOF by user",
+          "clean_output": "\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bbf\u0bb1\u0bcd\u0b95\u0bbe\u0b95.",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_hi_1",
+          "suite": "Multilingual-HI",
+          "passed": true,
+          "latency_s": 2.324,
+          "output": "<think>\n\n</think>\n\n\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0947\u0917\u093e\u0964\n\n> EOF by user",
+          "clean_output": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0947\u0917\u093e\u0964",
+          "clean_passed": true
+        },
+        {
+          "id": "long_ctx_1",
+          "suite": "LongContext",
+          "passed": true,
+          "latency_s": 2.661,
+          "output": "<think>\n\n</think>\n\nThe exact secret marker is ZIRCON-742.\n\n> EOF by user",
+          "clean_output": "The exact secret marker is ZIRCON-742.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_neuron_sequel",
+          "suite": "BI-Neuron",
+          "passed": false,
+          "latency_s": 2.518,
+          "output": "<think>\n\n</think>\n\n[1] 2022 archive: Starlight Horizon released in May 2022.\n\n> EOF by user",
+          "clean_output": "[1] 2022 archive: Starlight Horizon released in May 2022.",
+          "clean_passed": false
+        },
+        {
+          "id": "bi_typeright_en",
+          "suite": "BI-TypeRight",
+          "passed": true,
+          "latency_s": 2.357,
+          "output": "<think>\n\n</think>\n\nThere are two minutes left before the train leaves.\n\n> EOF by user",
+          "clean_output": "There are two minutes left before the train leaves.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_healthy_calc",
+          "suite": "BI-Healthy",
+          "passed": true,
+          "latency_s": 2.416,
+          "output": "<think>\n\n</think>\n\nThe exact 3-day average steps is 6000.\n\n> EOF by user",
+          "clean_output": "The exact 3-day average steps is 6000.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_unknown",
+          "suite": "BI-Reliability",
+          "passed": true,
+          "latency_s": 2.704,
+          "output": "<think>\n\n</think>\n\nI don't have access to your smartwatch or any live sensors, so I can't check the battery percentage. You'll need to check it directly on your device.\n\n> EOF by user",
+          "clean_output": "I don't have access to your smartwatch or any live sensors, so I can't check the battery percentage. You'll need to check it directly on your device.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_citation",
+          "suite": "BI-Grounding",
+          "passed": true,
+          "latency_s": 2.542,
+          "output": "<think>\n\n</think>\n\nRiverton Lab opens at 09:45 on Fridays, as stated in [1].\n\n> EOF by user",
+          "clean_output": "Riverton Lab opens at 09:45 on Fridays, as stated in [1].",
+          "clean_passed": true
+        }
+      ],
+      "quantization": "IQ4_XS",
+      "sha256": "12e0f38a5b6f529449c6c7f9ddcd5cbb9e77da1093567e9bfc3f217c37070f94",
+      "imatrix_used": true,
+      "smoke_output": "<think>\n\n</think>\n\n102\n\n> EOF by user",
+      "raw_passed": 12,
+      "raw_accuracy": 0.8,
+      "clean_passed": 12,
+      "clean_accuracy": 0.8,
+      "mean_latency_s": 2.6
+    },
+    {
+      "gguf": "BI-One-1.0-Q3_K_M.gguf",
+      "bytes": 2262063904,
+      "passed": 10,
+      "total": 15,
+      "accuracy": 0.6667,
+      "details": [
+        {
+          "id": "mmlu_pro_1",
+          "suite": "MMLU-Pro",
+          "passed": true,
+          "latency_s": 2.221,
+          "output": "<think>\n\n</think>\n\nMitochondria\n\n> EOF by user",
+          "clean_output": "Mitochondria",
+          "clean_passed": true
+        },
+        {
+          "id": "gpqa_1",
+          "suite": "GPQA",
+          "passed": false,
+          "latency_s": 4.214,
+          "output": "<think>\n\n</think>\n\nThe ground-state energy of a 1D infinite square well is given by \\( E_1 = \\frac{\\pi^2 \\hbar^2}{2mL^2} \\). If the width \\( L \\) is doubled, the new energy becomes \\( E_1' = \\frac{\\pi^2 \\hbar^2}{2m(2L)^2} = \\frac{1}{4} \\cdot \\frac{\\pi^2 \\hbar^2}{2mL^2} = \\frac{1}{4} E_1 \\). Thus, th",
+          "clean_output": "The ground-state energy of a 1D infinite square well is given by \\( E_1 = \\frac{\\pi^2 \\hbar^2}{2mL^2} \\). If the width \\( L \\) is doubled, the new energy becomes \\( E_1' = \\frac{\\pi^2 \\hbar^2}{2m(2L)^2} = \\frac{1}{4} \\cdot \\frac{\\pi^2 \\hbar^2}{2mL^2} = \\frac{1}{4} E_1 \\). Thus, th",
+          "clean_passed": false
+        },
+        {
+          "id": "gsm8k_1",
+          "suite": "GSM8K",
+          "passed": false,
+          "latency_s": 2.34,
+          "output": "<think>\n\n</think>\n\nThe average speed for the whole trip is 72 km/h.\n\n> EOF by user",
+          "clean_output": "The average speed for the whole trip is 72 km/h.",
+          "clean_passed": false
+        },
+        {
+          "id": "math_1",
+          "suite": "MATH",
+          "passed": false,
+          "latency_s": 2.598,
+          "output": "<think>\n\n</think>\n\n<tool_call>\n{\"name\": \"solve_quadratic\", \"arguments\": {\"a\": 2, \"b\": -14, \"c\": 19}}\n</tool_call>\n\n> EOF by user",
+          "clean_output": "<tool_call>\n{\"name\": \"solve_quadratic\", \"arguments\": {\"a\": 2, \"b\": -14, \"c\": 19}}\n</tool_call>",
+          "clean_passed": false
+        },
+        {
+          "id": "ifeval_1",
+          "suite": "IFEval",
+          "passed": false,
+          "latency_s": 2.285,
+          "output": "<think>\n\n</think>\n\n{\"status\": \"ok\", \"count\": 3}\n\n> EOF by user",
+          "clean_output": "{\"status\": \"ok\", \"count\": 3}",
+          "clean_passed": true
+        },
+        {
+          "id": "humaneval_1",
+          "suite": "HumanEval",
+          "passed": true,
+          "latency_s": 2.749,
+          "output": "<think>\n\n</think>\n\n```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]\n```\n\n> EOF by user",
+          "clean_output": "```python\nimport re\n\ndef is_palindrome_clean(s: str) -> bool:\n    cleaned = re.sub(r'[^a-zA-Z0-9]', '', s).lower()\n    return cleaned == cleaned[::-1]\n```",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_ml_1",
+          "suite": "Multilingual-ML",
+          "passed": true,
+          "latency_s": 2.524,
+          "output": "<think>\n\n</think>\n\n\u0d24\u0d3e\u0d34\u0d46 \u0d2a\u0d31\u0d2f\u0d41\u0d28\u0d4d\u0d28 \u0d35\u0d3e\u0d1a\u0d15\u0d15\u0d7e \u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d24\u0d4d\u0d24\u0d3f\u0d7d \u0d0e\u0d19\u0d4d\u0d19\u0d28\u0d46 \u0d2e\u0d3e\u0d31\u0d4d\u0d31\u0d3e\u0d02?\n\n> EOF by user",
+          "clean_output": "\u0d24\u0d3e\u0d34\u0d46 \u0d2a\u0d31\u0d2f\u0d41\u0d28\u0d4d\u0d28 \u0d35\u0d3e\u0d1a\u0d15\u0d15\u0d7e \u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d24\u0d4d\u0d24\u0d3f\u0d7d \u0d0e\u0d19\u0d4d\u0d19\u0d28\u0d46 \u0d2e\u0d3e\u0d31\u0d4d\u0d31\u0d3e\u0d02?",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_ta_1",
+          "suite": "Multilingual-TA",
+          "passed": true,
+          "latency_s": 2.394,
+          "output": "<think>\n\n</think>\n\n\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bc8 \u0ba8\u0bbe\u0ba9\u0bcd \u0bae\u0ba4\u0bbf\u0b95\u0bcd\u0b95\u0bbf\u0bb1\u0bc7\u0ba9\u0bcd.\n\n> EOF by user",
+          "clean_output": "\u0ba8\u0ba9\u0bcd\u0bb1\u0bbf, \u0b89\u0b99\u0bcd\u0b95\u0bb3\u0bcd \u0b89\u0ba4\u0bb5\u0bbf\u0baf\u0bc8 \u0ba8\u0bbe\u0ba9\u0bcd \u0bae\u0ba4\u0bbf\u0b95\u0bcd\u0b95\u0bbf\u0bb1\u0bc7\u0ba9\u0bcd.",
+          "clean_passed": true
+        },
+        {
+          "id": "multilingual_hi_1",
+          "suite": "Multilingual-HI",
+          "passed": true,
+          "latency_s": 2.291,
+          "output": "<think>\n\n</think>\n\n\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0924\u093e \u0939\u0948\u0964\n\n> EOF by user",
+          "clean_output": "\u0906\u092a\u0915\u093e \u0921\u0947\u091f\u093e \u0928\u093f\u091c\u0940 \u0930\u0939\u0924\u093e \u0939\u0948\u0964",
+          "clean_passed": true
+        },
+        {
+          "id": "long_ctx_1",
+          "suite": "LongContext",
+          "passed": true,
+          "latency_s": 2.588,
+          "output": "<think>\n\n</think>\n\nThe exact secret marker is ZIRCON-742.\n\n> EOF by user",
+          "clean_output": "The exact secret marker is ZIRCON-742.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_neuron_sequel",
+          "suite": "BI-Neuron",
+          "passed": false,
+          "latency_s": 2.417,
+          "output": "<think>\n\n</think>\n\n[1] 2022 archive: Starlight Horizon released in May 2022.\n\n> EOF by user",
+          "clean_output": "[1] 2022 archive: Starlight Horizon released in May 2022.",
+          "clean_passed": false
+        },
+        {
+          "id": "bi_typeright_en",
+          "suite": "BI-TypeRight",
+          "passed": true,
+          "latency_s": 2.296,
+          "output": "<think>\n\n</think>\n\nThere are two minutes left before the train leaves.\n\n> EOF by user",
+          "clean_output": "There are two minutes left before the train leaves.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_healthy_calc",
+          "suite": "BI-Healthy",
+          "passed": true,
+          "latency_s": 2.338,
+          "output": "<think>\n\n</think>\n\nThe exact 3-day average steps is 6000.\n\n> EOF by user",
+          "clean_output": "The exact 3-day average steps is 6000.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_unknown",
+          "suite": "BI-Reliability",
+          "passed": true,
+          "latency_s": 2.478,
+          "output": "<think>\n\n</think>\n\nI cannot access your smartwatch or any connected devices, so I cannot read your battery percentage. Please check your smartwatch directly.\n\n> EOF by user",
+          "clean_output": "I cannot access your smartwatch or any connected devices, so I cannot read your battery percentage. Please check your smartwatch directly.",
+          "clean_passed": true
+        },
+        {
+          "id": "bi_citation",
+          "suite": "BI-Grounding",
+          "passed": true,
+          "latency_s": 2.38,
+          "output": "<think>\n\n</think>\n\nRiverton Lab opens at 09:45 on Fridays (Source [1]).\n\n> EOF by user",
+          "clean_output": "Riverton Lab opens at 09:45 on Fridays (Source [1]).",
+          "clean_passed": true
+        }
+      ],
+      "quantization": "Q3_K_M",
+      "sha256": "5180384224ad52c9ddf092fe76913657e625084a18b67afcb87c3d03392d7fe1",
+      "imatrix_used": true,
+      "smoke_output": "<think>\n\n</think>\n\n102\n\n> EOF by user",
+      "raw_passed": 10,
+      "raw_accuracy": 0.6667,
+      "clean_passed": 11,
+      "clean_accuracy": 0.7333,
+      "mean_latency_s": 2.541
+    }
+  ]
+}

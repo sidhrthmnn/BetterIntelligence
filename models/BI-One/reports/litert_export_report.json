@@ -1,0 +1,46 @@
+{
+  "status": "ok",
+  "filename": "BI-One-1.0-int4.litertlm",
+  "quantization_recipe": "dynamic_wi4b32_afp32",
+  "cache_length": 2048,
+  "prefill_length": 128,
+  "weights_in_model_graph": true,
+  "supports_thinking": true,
+  "supports_function_calling": true,
+  "metadata_validated": true,
+  "bytes": 2380703888,
+  "sha256": "a3968e921ea53cf79d99936f0a22daad70d93a08e2bc67db3716019c2515b735",
+  "source_fp32_tflite_bytes": 16830332224,
+  "quantized_tflite_bytes": 2376738960,
+  "pack_seconds": 9.0,
+  "versions": [
+    "litert-torch 0.10.0",
+    "litert-lm 0.20.0",
+    "litert-lm-builder 0.20.0",
+    "ai-edge-quantizer 0.10.1",
+    "tensorflow 2.21.0",
+    "transformers 5.24.1"
+  ],
+  "describe_output": "========================================\n LiteRT-LM Model Info Report\n========================================\nFile: /content/work/litert_out/BI-One-1.0-int4.litertlm\n\n[LLM Capabilities]\n  Supports Function Call: YES\n  Supports Thinking:      YES\n  Speculative Decoding:   NO\n  Max Vision Token Budget: -1\n  Min Runtime Version:    NOT SET\n  Vision Signature Selection: -1\n  Sampler Temp:           0.00\n  Sampler Top K:          0\n  Sampler Top P:          0.00\n  Max Context Tokens:     2048\n  Is Dynamic Context:     YES\n  Input Modalities:       Text\n  Text Backends:          CPU GPU\n  Text Default Backend:   CPU\n========================================",
+  "peek_summary": "LiteRT-LM Version: 1.9.0\n\n+------------------------------------------------+\n|                System Metadata                 |\n+------------------------------------------------+\n  Key: Authors, Value (String): Have an Idea\n  Key: uuid, Value (String): 27f21d72-927b-4c50-8794-8623a7007429\n  Key: creation_timestamp, Value (String): 2026-11-29T02:39:36.605500+00:00\n\n+------------------------------------------------+\n|                  Sections (4)                  |\n+------------------------------------------------+\n\nSection 0:\n  Items:\n    Key: sha256, Value (String): f48106763742b7b1e08b90e2ad1aa0063b5482b614c7a319df9055f25ca0aefb\n  Begin Offset: 16384\n  End Offset:   24219\n  Data Type:    LlmMetadataProto\n  <<<<<<<< start of LlmMetadata\n    stop_tokens {\n      token_ids {\n        ids: 248044\n      }\n    }\n    stop_tokens {\n      token_ids {\n        ids: 248046\n      }\n    }\n    max_num_tokens: 2048\n    llm_model_type {\n      qwen3 {\n      }\n    }\n    jinja_prompt_template: \"{%- set image_count = namespace(value=0) %}\\n{%- set video_count = namespace(value=0) %}\\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\\n    {%- if content is string %}\\n        {{- content }}\\n    {%- elif content is iterable and content is not mapping %}\\n        {%- for item in content %}\\n            {%- if \\'image\\' in item or \\'image_url\\' in item or item.type == \\'image\\' %}\\n                {%- if is_system_content %}\\n                    {{- raise_exception(\\'System message cannot contain images.\\') }}\\n                {%- endif %}\\n                {%- if do_vision_count %}\\n                    {%- set image_count.value = image_count.value + 1 %}\\n                {%- endif %}\\n                {%- if add_vision_id %}\\n                    {{- \\'Picture \\' ~ image_count.value ~ \\': \\' }}\\n                {%- endif %}\\n                {{- \\'<|vision_start|><|image_pad|><|vision_end|>\\' }}\\n            {%- elif \\'video\\' in item or item.type == \\'video\\' %}\\n",
+  "smoke_results": [
+    {
+      "id": "smoke_math",
+      "rc": 0,
+      "latency_s": 30.235,
+      "output": "102"
+    },
+    {
+      "id": "typeright_en",
+      "rc": 0,
+      "latency_s": 16.166,
+      "output": "There are two minutes left before the train leaves."
+    },
+    {
+      "id": "ifeval_json",
+      "rc": 0,
+      "latency_s": 16.219,
+      "output": "{\"status\": \"ok\", \"count\": 3}"
+    }
+  ]
+}

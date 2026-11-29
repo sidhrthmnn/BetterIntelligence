@@ -1,15 +1,38 @@
 {
+  "replaces": {
+    "filename": "BI-One-1.0-Q4_K_M.gguf",
+    "quantization": "Q4_K_M",
+    "bytes": 2708804416,
+    "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370"
+  },
   "artifacts": [
     {
-      "filename": "BI-One-1.0-Q4_K_M.gguf",
-      "quantization": "Q4_K_M",
-      "bytes": 2708804416,
-      "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+      "filename": "BI-One-1.0-Q4_K_S.gguf",
+      "format": "gguf",
+      "quantization": "Q4_K_S",
+      "bytes": 2563887904,
+      "sha256": "0ea1b0e3f05d7fa5baa7f0f37333e73213177aece121f68f9d7c266b40b60da2",
       "imatrix_used": true,
-      "smoke_output": "<think>\n\n</think>\n\n102\n\n> EOF by user"
+      "estimated_ram_2048_mib": 2969,
+      "smoke_output": "<think>\n\n</think>\n\n102\n\n> EOF by user",
+      "role": "primary_gguf"
+    },
+    {
+      "filename": "BI-One-1.0-int4.litertlm",
+      "format": "litertlm",
+      "quantization": "dynamic_wi4b32_afp32",
+      "bytes": 2380703888,
+      "sha256": "a3968e921ea53cf79d99936f0a22daad70d93a08e2bc67db3716019c2515b735",
+      "cache_length": 2048,
+      "prefill_length": 128,
+      "weights_in_model_graph": true,
+      "supports_thinking": true,
+      "supports_function_calling": true,
+      "role": "primary_litertlm"
     },
     {
       "filename": "mmproj-BI-One-1.0-F16.gguf",
+      "format": "gguf",
       "quantization": "F16 (mmproj)",
       "bytes": 672422944,
       "sha256": "ea92ab94b48fe7c9d43080ef16d33b6a29f07e8db78acbd4f891ca80b5fdbf25",

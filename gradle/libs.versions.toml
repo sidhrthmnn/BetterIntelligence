@@ -41,7 +41,7 @@ secretsGradlePlugin = "2.0.1"
 googleServices = "4.5.0"
 credentials = "1.5.0"
 googleid = "1.1.1"
-liteRtLm = "0.18.0"
+liteRtLm = "0.20.0"
 
 
 [libraries]

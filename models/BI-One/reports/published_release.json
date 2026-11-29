@@ -1,30 +1,54 @@
 {
   "repo": "sidhrth/BI-1",
-  "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+  "revision": "903fbd6450ba0911fe2ad404c6b5c7f4e7338670",
   "repo_url": "https://huggingface.co/sidhrth/BI-1",
   "uploaded_by": "sidhrth",
-  "verified_remote_files": 16,
+  "verified_remote_files": 22,
+  "replaced_artifact": {
+    "filename": "BI-One-1.0-Q4_K_M.gguf",
+    "bytes": 2708804416,
+    "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+    "previous_revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+    "removed_from_main": true
+  },
   "commit_urls": {
     "metadata_and_adapter": "https://huggingface.co/sidhrth/BI-1/commit/6b278c06b7662ebe2ced5c2a081e7ae5e4a8dd71",
     "mmproj-BI-One-1.0-F16.gguf": "https://huggingface.co/sidhrth/BI-1/commit/4714e240a8ec3dbfb0262ea8b3d62ba95b921f87",
-    "BI-One-1.0-Q4_K_M.gguf": "https://huggingface.co/sidhrth/BI-1/commit/17afff1a636a9bbf7bf57eeca5d78d4d87692149"
+    "compact_q4_k_s_and_litert_release": "https://huggingface.co/sidhrth/BI-1/commit/2deb4b3a99453b20096669637e06731edf4cf420",
+    "honor_sm8750_gpu_npu_reports": "https://huggingface.co/sidhrth/BI-1/commit/903fbd6450ba0911fe2ad404c6b5c7f4e7338670"
   },
   "artifacts": [
     {
-      "filename": "BI-One-1.0-Q4_K_M.gguf",
-      "bytes": 2708804416,
-      "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+      "filename": "BI-One-1.0-Q4_K_S.gguf",
+      "format": "gguf",
+      "quantization": "Q4_K_S",
+      "bytes": 2563887904,
+      "sha256": "0ea1b0e3f05d7fa5baa7f0f37333e73213177aece121f68f9d7c266b40b60da2",
+      "estimated_ram_2048_mib": 2969,
       "repo": "sidhrth/BI-1",
-      "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
-      "url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/BI-One-1.0-Q4_K_M.gguf"
+      "revision": "903fbd6450ba0911fe2ad404c6b5c7f4e7338670",
+      "url": "https://huggingface.co/sidhrth/BI-1/resolve/903fbd6450ba0911fe2ad404c6b5c7f4e7338670/BI-One-1.0-Q4_K_S.gguf"
+    },
+    {
+      "filename": "BI-One-1.0-int4.litertlm",
+      "format": "litertlm",
+      "quantization": "dynamic_wi4b32_afp32",
+      "bytes": 2380703888,
+      "sha256": "a3968e921ea53cf79d99936f0a22daad70d93a08e2bc67db3716019c2515b735",
+      "weights_in_model_graph": true,
+      "repo": "sidhrth/BI-1",
+      "revision": "903fbd6450ba0911fe2ad404c6b5c7f4e7338670",
+      "url": "https://huggingface.co/sidhrth/BI-1/resolve/903fbd6450ba0911fe2ad404c6b5c7f4e7338670/BI-One-1.0-int4.litertlm"
     },
     {
       "filename": "mmproj-BI-One-1.0-F16.gguf",
+      "format": "gguf",
+      "quantization": "F16 (mmproj)",
       "bytes": 672422944,
       "sha256": "ea92ab94b48fe7c9d43080ef16d33b6a29f07e8db78acbd4f891ca80b5fdbf25",
       "repo": "sidhrth/BI-1",
-      "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
-      "url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/mmproj-BI-One-1.0-F16.gguf"
+      "revision": "903fbd6450ba0911fe2ad404c6b5c7f4e7338670",
+      "url": "https://huggingface.co/sidhrth/BI-1/resolve/903fbd6450ba0911fe2ad404c6b5c7f4e7338670/mmproj-BI-One-1.0-F16.gguf"
     }
   ]
 }

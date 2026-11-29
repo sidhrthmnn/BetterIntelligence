@@ -1,0 +1,199 @@
+{
+  "device": {
+    "manufacturer": "HONOR",
+    "model": "HONOR VKP-NX9",
+    "androidVersion": "Android 17 (API 37)",
+    "sdkInt": 37,
+    "socModel": "SM8750",
+    "cpuAbi": "arm64-v8a",
+    "cpuCores": 8,
+    "totalRamMb": 11238,
+    "availableRamMb": 7108,
+    "safeModelRamLimitMb": 6596,
+    "tier": "FLAGSHIP"
+  },
+  "nativeRuntimeInfo": {
+    "gpuAvailable": true,
+    "gpuBackend": "OpenCL",
+    "gpuName": "QUALCOMM Adreno(TM) 830 (OpenCL, OpenCL 3.0 QUALCOMM build: 0800.80 Compiler E031.47.18.56)",
+    "gpuReason": "OpenCL runtime ready; model compatibility needs a successful load and decode",
+    "gpuFreeBytes": 4818507776,
+    "gpuTotalBytes": 5892249600,
+    "cpuBuild": "CPU : NEON = 1 | ARM_FMA = 1 | REPACK = 1 | "
+  },
+  "capabilities": {
+    "gpuAvailable": true,
+    "gpuBackend": "OpenCL",
+    "gpuName": "QUALCOMM Adreno(TM) 830 (OpenCL, OpenCL 3.0 QUALCOMM build: 0800.80 Compiler E031.47.18.56)",
+    "gpuReason": "OpenCL runtime ready; model compatibility needs a successful load and decode",
+    "gpuFreeBytes": 4818507776,
+    "gpuTotalBytes": 5892249600,
+    "npuAvailable": false,
+    "npuReason": "Select a matching compiled Qualcomm NPU LiteRT model. GGUF uses CPU/OpenCL/Vulkan."
+  },
+  "qnnReadiness": {
+    "qualcommNpuBuildConfig": true,
+    "qualcommRuntimeVersion": "litertlm-0.20.0-qnn-2.50.0-v79-dispatch-2.4.0-policy-2",
+    "nativeLibDir": "/data/app/~~GvyQFRJVk88iN2p2IHmdaQ==/com.aistudio.betterintelligence.mobile.validation-yQcE5y_F-6mpGTBr5U8ADw==/lib/arm64",
+    "libraries": {
+      "libLiteRtDispatch_Qualcomm.so": {
+        "present": true,
+        "bytes": 461872
+      },
+      "libQnnHtp.so": {
+        "present": true,
+        "bytes": 3979248
+      },
+      "libQnnSystem.so": {
+        "present": true,
+        "bytes": 4068296
+      },
+      "libQnnHtpV79Stub.so": {
+        "present": true,
+        "bytes": 791696
+      },
+      "libQnnHtpV79Skel.so": {
+        "present": true,
+        "bytes": 18513604
+      }
+    },
+    "cdsprpcLoaded": true,
+    "cdsprpcError": "",
+    "vendorOpenClExists": true,
+    "biOneInt4SupportedBackends": [
+      "CPU",
+      "GPU"
+    ],
+    "biOneInt4NpuCompatible": false,
+    "biOneInt4NpuReason": "This file has no compiled Qualcomm NPU text graph. GGUF and standard CPU/GPU LiteRT files cannot use QNN automatically."
+  },
+  "biOneGguf": {
+    "filename": "BI-One-1.0-Q4_K_S.gguf",
+    "exists": true,
+    "bytes": 2563887904,
+    "ramBeforeLoadMb": 6706,
+    "loadSuccess": true,
+    "loadError": "",
+    "auto": {
+      "activeBackend": "GPU",
+      "accelerationMode": "GPU (OpenCL)",
+      "activeGpuLayers": 24,
+      "activeThreads": 4,
+      "tokensPerSecond": 13.462030410766602,
+      "timeToFirstTokenMs": 19997,
+      "promptEvaluationTimeMs": 994,
+      "promptTokens": 28,
+      "completionTokens": 3,
+      "memoryUsageMb": 1550.0390625,
+      "peakMemoryUsageMb": 1551.5859375,
+      "kvCacheRamMb": 0,
+      "pssAfterMb": 1549.865234375,
+      "modelLoadTimeMs": 1655,
+      "backendInitializationMs": 0,
+      "backendDecision": "Measured GPU selected for latency, speed, memory and thermal stability",
+      "backendStatus": "Ready",
+      "fallbackCount": 0,
+      "lastFallback": "",
+      "output": "102"
+    },
+    "cpu": {
+      "activeBackend": "CPU",
+      "accelerationMode": "CPU (llama.cpp)",
+      "activeGpuLayers": 0,
+      "activeThreads": 4,
+      "tokensPerSecond": 8.342231750488281,
+      "timeToFirstTokenMs": 3536,
+      "promptEvaluationTimeMs": 2550,
+      "promptTokens": 28,
+      "completionTokens": 3,
+      "memoryUsageMb": 2808.43359375,
+      "peakMemoryUsageMb": 2948.1484375,
+      "kvCacheRamMb": 0,
+      "pssAfterMb": 2808.2158203125,
+      "modelLoadTimeMs": 1655,
+      "backendInitializationMs": 930,
+      "backendDecision": "CPU selected in Advanced settings",
+      "backendStatus": "Ready",
+      "fallbackCount": 0,
+      "lastFallback": "",
+      "output": "102"
+    }
+  },
+  "biOneLiteRt": {
+    "filename": "BI-One-1.0-int4.litertlm",
+    "exists": true,
+    "bytes": 2380703888,
+    "ramBeforeLoadMb": 6798,
+    "modelInfo": {
+      "supportedBackends": [
+        "CPU",
+        "GPU"
+      ],
+      "maxContextTokens": 2048,
+      "isDynamicContext": true,
+      "npuInspectCompatible": false,
+      "npuInspectReason": "This file has no compiled Qualcomm NPU text graph. GGUF and standard CPU/GPU LiteRT files cannot use QNN automatically."
+    },
+    "sessionCapabilities": {
+      "supportsGpu": true,
+      "gpuReason": "GPU graph requires runtime validation",
+      "supportsCpu": true,
+      "supportsNpu": false,
+      "npuReason": "This file has no compiled Qualcomm NPU text graph. GGUF and standard CPU/GPU LiteRT files cannot use QNN automatically.",
+      "dynamicContext": true,
+      "maximumContext": 2048
+    },
+    "gpu": {
+      "loadSuccess": true,
+      "loadError": "",
+      "run": {
+        "activeBackend": "CPU",
+        "accelerationMode": "CPU (LiteRT-LM)",
+        "activeGpuLayers": 0,
+        "activeThreads": 4,
+        "tokensPerSecond": 12.33281421661377,
+        "timeToFirstTokenMs": 48413,
+        "promptEvaluationTimeMs": 7610,
+        "promptTokens": 28,
+        "completionTokens": 4,
+        "memoryUsageMb": 3399.8447265625,
+        "peakMemoryUsageMb": 3399.8447265625,
+        "kvCacheRamMb": 0,
+        "pssAfterMb": 3399.6142578125,
+        "modelLoadTimeMs": 5730,
+        "backendInitializationMs": 5676,
+        "backendDecision": "CPU selected: GPU validation did not pass (Failed to create engine: UNKNOWN: ERROR: [third_party/odml/litert_lm/runtime/executor/llm_litert_compiled_model_executor_factory.cc:286]\n\u2514 ERROR: [third_party/odml/litert_lm/runtime/executor/llm_litert_compiled_model_executor.cc:2702]\n\u2514 ERROR: [./third_party/odml/litert/litert/cc/litert_compiled_model.h:2090])",
+        "backendStatus": "Ready",
+        "fallbackCount": 1,
+        "lastFallback": "LiteRT GPU validation failed; using CPU: Failed to create engine: UNKNOWN: ERROR: [third_party/odml/litert_lm/runtime/executor/llm_litert_compiled_model_executor_factory.cc:286]\n\u2514 ERROR: [third_party/odml/litert_lm/runtime/executor/llm_litert_compiled_model_executor.cc:2702]\n\u2514 ERROR: [./third_party/odml/litert/litert/cc/litert_compiled_model.h:2090]",
+        "output": "102"
+      }
+    },
+    "cpu": {
+      "loadSuccess": true,
+      "loadError": "",
+      "run": {
+        "activeBackend": "CPU",
+        "accelerationMode": "CPU (LiteRT-LM)",
+        "activeGpuLayers": 0,
+        "activeThreads": 4,
+        "tokensPerSecond": 12.604576110839844,
+        "timeToFirstTokenMs": 7528,
+        "promptEvaluationTimeMs": 7153,
+        "promptTokens": 28,
+        "completionTokens": 4,
+        "memoryUsageMb": 3400.5546875,
+        "peakMemoryUsageMb": 3400.5546875,
+        "kvCacheRamMb": 0,
+        "pssAfterMb": 3400.31640625,
+        "modelLoadTimeMs": 5545,
+        "backendInitializationMs": 5545,
+        "backendDecision": "CPU Only selected",
+        "backendStatus": "Ready",
+        "fallbackCount": 0,
+        "lastFallback": "",
+        "output": "102"
+      }
+    }
+  }
+}

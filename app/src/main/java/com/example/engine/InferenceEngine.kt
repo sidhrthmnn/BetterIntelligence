@@ -175,8 +175,18 @@ class InferenceEngine internal constructor(private val context: android.content.
         loadCustomGguf(modelFile).getOrThrow()
     }
 
+    private fun configureOpenClCache() {
+        context?.let { ctx ->
+            runCatching {
+                val dir = File(ctx.cacheDir, "ggml-opencl").apply { mkdirs() }.absolutePath
+                android.system.Os.setenv("GGML_OPENCL_KERNEL_CACHE_DIR", dir, false)
+            }
+        }
+    }
+
     fun refreshHardware() = synchronized(lifecycleLock) {
         if (owner?.busy?.get() == true || capabilitiesRead) return@synchronized
+        configureOpenClCache()
         val probeKey = SmartBackendSelector.key(android.os.Build.FINGERPRINT, SmartBackendSelector.RUNTIME, "probe")
         val allowed = !selector.blocked(probeKey)
         if (allowed) selector.beginGpuAttempt(probeKey)
@@ -215,7 +225,7 @@ class InferenceEngine internal constructor(private val context: android.content.
             }
             if (liteSession != null) capabilitiesRead = false
             refreshHardware()
-            hardware.npuStatus(false, "GGUF inference uses CPU/Vulkan. Qualcomm NPU requires a matching compiled LiteRT text graph.")
+            hardware.npuStatus(false, "GGUF inference uses CPU/OpenCL/Vulkan. Qualcomm NPU requires a matching compiled LiteRT text graph.")
             owner?.takeIf { it !== this }?.clearModelState()
             liteSession?.close(); liteSession = null
             owner = this
@@ -589,8 +599,9 @@ class InferenceEngine internal constructor(private val context: android.content.
             check(layers <= 0 || actual > 0) { "GPU load did not offload any layers" }
             initializationMs = SystemClock.elapsedRealtime() - start
             loadedLayers = actual
+            val gpuLabel = hardware.capabilities.value.gpuBackend.ifBlank { "GPU" }
             _telemetry.value = _telemetry.value.copy(activeBackend = if (actual > 0) "GPU" else "CPU",
-                accelerationMode = if (actual > 0) "GPU (Vulkan)" else "CPU (llama.cpp)", activeGpuLayers = actual,
+                accelerationMode = if (actual > 0) "GPU ($gpuLabel)" else "CPU (llama.cpp)", activeGpuLayers = actual,
                 backendInitializationMs = initializationMs, isModelLoaded = true)
             if (layers > 0) selector.endGpuAttempt()
         } catch (e: Exception) {
@@ -649,9 +660,15 @@ class InferenceEngine internal constructor(private val context: android.content.
         val layerCaps = if (caps.gpuFreeBytes > 0) caps.copy(gpuFreeBytes =
             (caps.gpuFreeBytes + (reclaimableGpuMb * 1048576).toLong()).coerceAtMost(caps.gpuTotalBytes)) else caps
         var layers = ResourcePolicy.gpuLayers(checkNotNull(loadedFile).length(), meta.blockCount, layerCaps, layerState, hardware.layerLimit.value)
-        if (context != null) while (layers > 0 && ModelMemoryPlanner.estimate(meta, params.contextSize, layers).totalMb >
-            ModelMemoryPlanner.budget(state.totalMb, (state.availableMb + reclaimableGpuMb).coerceAtMost(state.totalMb))) layers--
-        val key = SmartBackendSelector.key(android.os.Build.FINGERPRINT, caps.cpuAbi, caps.cpuBuild, caps.gpuName, SmartBackendSelector.RUNTIME,
+        val gpuBudget = ModelMemoryPlanner.budget(state.totalMb, (state.availableMb + reclaimableGpuMb).coerceAtMost(state.totalMb))
+        val totalBlocks = (meta.blockCount + 1).coerceAtLeast(1)
+        if (context != null) while (layers > 0) {
+            val est = ModelMemoryPlanner.estimate(meta, params.contextSize, layers)
+            val offloadedWeightsMb = kotlin.math.ceil(meta.totalSizeBytes / 1048576.0 * layers / totalBlocks).toLong()
+            if (est.totalMb <= gpuBudget || (layerState.availableMb >= 1024 && offloadedWeightsMb + est.kvMb + est.gpuOverheadMb <= gpuBudget)) break
+            layers--
+        }
+        val key = SmartBackendSelector.key(android.os.Build.FINGERPRINT, caps.cpuAbi, caps.cpuBuild, caps.gpuBackend, caps.gpuName, SmartBackendSelector.RUNTIME,
             modelIdentity, params.contextSize, params.threads, layers)
         val mode = params.processingOverride ?: hardware.mode.value
         selector.reconsiderResources(key, layerState.availableMb, state.thermal, state.lowMemory)
@@ -667,7 +684,7 @@ class InferenceEngine internal constructor(private val context: android.content.
             !caps.gpuAvailable -> caps.gpuReason
             layers <= 0 -> "Insufficient safe shared-memory budget for GPU layers; using CPU"
             selector.blocked(key) -> "GPU retry deferred: ${selector.failureReason(key)}"
-            else -> "Comparing compatible CPU/Vulkan configurations"
+            else -> "Comparing compatible CPU/GPU configurations"
         }
         if (mode == ProcessingMode.GPU && layers > 0 && !selector.blocked(key)) {
             // A manual request is still never allowed to bypass the numerical
@@ -807,7 +824,7 @@ class InferenceEngine internal constructor(private val context: android.content.
             val result = try { runtime.generate(prompt, system, observer, effective, 180_000) }
             catch (e: Exception) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val backendFailure = listOf("Vulkan", "context", "memory", "Generation failed", "Prompt evaluation failed", "bad_alloc")
+                val backendFailure = listOf("OpenCL", "Vulkan", "context", "memory", "Generation failed", "Prompt evaluation failed", "bad_alloc")
                     .any { e.message.orEmpty().contains(it, ignoreCase = true) } && !e.message.orEmpty().contains("exceeds context")
                 if (loadedLayers <= 0 || !backendFailure) throw e
                 selector.failed(attemptKey, e.message.orEmpty()); fallback("GPU execution failed; CPU selected: ${e.message}")

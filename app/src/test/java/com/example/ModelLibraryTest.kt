@@ -78,7 +78,7 @@ class ModelLibraryTest {
 
     @Test fun recommendationUsesAvailableMemoryAndStorage() {
         val models = ModelLibrary.read(ApplicationProvider.getApplicationContext())
-        assertEquals(27, models.size)
+        assertEquals(28, models.size)
         assertTrue(models.all { !it.isInstalled && !it.isActive && !it.isChecksumVerified })
         assertEquals("Qwen 3 0.6B Instruct · LiteRT", ModelLibrary.recommend(models, profile())!!.recommendedModelName)
         assertNull(ModelLibrary.recommend(models, profile(storage = 0.3f)))
@@ -152,7 +152,7 @@ class ModelLibraryTest {
         val asset = context.assets.open("model-library.json").bufferedReader().use { it.readText() }
         assertEquals(java.io.File("../models/library.json").readText().trim(), asset.trim())
         val models = ModelLibrary.read(context)
-        assertEquals(27, models.map { it.filename }.distinct().size)
+        assertEquals(28, models.map { it.filename }.distinct().size)
         assertEquals(setOf("LIGHTWEIGHT", "BALANCED", "QUALITY"), models.map { it.recommendedTier }.toSet())
         for (model in models) {
             assertTrue(model.sha256Checksum!!.matches(Regex("[a-f0-9]{64}")))
@@ -164,9 +164,11 @@ class ModelLibraryTest {
                 model.filename == "Qwen3.5-2B_int8.litertlm" -> "INT8"
                 model.name.startsWith("SmolLM3 3B") && model.filename.endsWith(".litertlm") -> "INT4 block32 + INT8 embed"
                 model.architecture == "qwen3" && model.filename.endsWith(".litertlm") -> "INT4 block32"
+                model.architecture == "qwen3_5" && model.filename.endsWith(".litertlm") -> "INT4 block32"
                 model.filename.endsWith(".litertlm") -> "Mixed 2/4/8-bit"
                 model.architecture == "bert" -> "F16"
                 model.filename.contains("Q4_0", true) -> "Q4_0"
+                model.filename.contains("Q4_K_S", true) -> "Q4_K_S"
                 else -> "Q4_K_M"
             }, model.quantization)
             assertEquals(0f, model.speedScoreTokSec)

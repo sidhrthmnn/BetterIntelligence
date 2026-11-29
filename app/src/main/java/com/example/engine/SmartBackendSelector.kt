@@ -11,9 +11,9 @@ data class BackendMeasurement(
     val initializationMs: Long, val thermalBefore: Int, val thermalAfter: Int,
     val batteryDeltaC: Float, val stable: Boolean = true
 ) {
-    // Short interactive requests, with cold-load cost amortised over 20 requests.
+    // Short interactive requests, capping amortized init cost so one-time GPU shader compile does not lock out faster GPU decode.
     // Energy is deliberately absent: Android has no portable GPU/NPU energy meter.
-    fun score(): Double = firstTokenMs + 16_000.0 / tokensPerSecond.coerceAtLeast(0.01f) + initializationMs / 20.0 +
+    fun score(): Double = firstTokenMs + 16_000.0 / tokensPerSecond.coerceAtLeast(0.01f) + initializationMs.coerceAtMost(10_000L) / 20.0 +
         memoryMb * 0.05 + (thermalAfter - thermalBefore).coerceAtLeast(0) * 1000 + batteryDeltaC.coerceAtLeast(0f) * 100
 }
 
@@ -25,8 +25,8 @@ class SmartBackendSelector(context: Context? = null, private val now: () -> Long
         // Several facades may be constructed in one process. A live attempt is
         // not a crashed previous launch simply because another facade is created.
         private val processToken = java.util.UUID.randomUUID().toString()
-        const val RUNTIME = "llama-0.8.0-vulkan-policy-4"
-        const val LITERT_RUNTIME = "litertlm-0.18.0-policy-7-f32-sd-off-numeric-probes"
+        const val RUNTIME = "llama-0.8.0-opencl-vulkan-policy-6"
+        const val LITERT_RUNTIME = "litertlm-0.20.0-policy-8-f32-sd-off-numeric-probes"
         const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         const val FAILURE_COOLDOWN_MS = 24L * 60 * 60 * 1000
         fun key(vararg parts: Any): String = MessageDigest.getInstance("SHA-256").digest(parts.joinToString("|").toByteArray())

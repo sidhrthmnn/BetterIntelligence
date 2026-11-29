@@ -9,7 +9,8 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
-QUANT_TYPES = ["Q3_K_M", "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q8_0"]
+QUANT_TYPES = ["Q3_K_M", "IQ4_XS", "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q8_0"]
+IMATRIX_QUANTS = {"IQ3_XXS", "IQ3_S", "IQ3_M", "Q3_K_S", "Q3_K_M", "IQ4_XS", "IQ4_NL", "Q4_K_S", "Q4_K_M"}
 
 
 def sha256_file(path: Path) -> str:
@@ -39,6 +40,7 @@ def main() -> None:
     parser.add_argument("--quants", default="Q4_K_M,Q3_K_M", help="Comma-separated GGUF quantization presets")
     parser.add_argument("--outtype", default="bf16", choices=["bf16", "f16"])
     parser.add_argument("--skip-merge", action="store_true")
+    parser.add_argument("--skip-mmproj", action="store_true")
     args = parser.parse_args()
 
     quant_types = [q.strip() for q in args.quants.split(",") if q.strip()] or QUANT_TYPES
@@ -109,12 +111,13 @@ def main() -> None:
         else:
             raise
     # Export multimodal vision projector if supported by convert_hf_to_gguf.py
-    try:
-        run_cmd(["python3", str(convert_py), str(args.merged_dir), "--mmproj", "--outfile", str(mmproj_gguf), "--outtype", "f16"])
-    except Exception as exc:
-        print(f"mmproj export skipped/unsupported by current llama.cpp converter: {exc}", flush=True)
+    if not args.skip_mmproj:
+        try:
+            run_cmd(["python3", str(convert_py), str(args.merged_dir), "--mmproj", "--outfile", str(mmproj_gguf), "--outtype", "f16"])
+        except Exception as exc:
+            print(f"mmproj export skipped/unsupported by current llama.cpp converter: {exc}", flush=True)
 
-    # Optional calibrated imatrix for sharper Q3_K_M / Q4_K_S / Q4_K_M quantization
+    # Optional calibrated imatrix for sharper Q3_K_M / IQ4_XS / Q4_K_S / Q4_K_M quantization
     imatrix_path = args.gguf_dir / "bi-one-imatrix.dat"
     use_imatrix = False
     if args.calib_file and args.calib_file.is_file() and imatrix_bin.exists():
@@ -125,7 +128,7 @@ def main() -> None:
     for q in quant_types:
         out_gguf = args.gguf_dir / f"BI-One-1.0-{q}.gguf"
         cmd = [str(quantize_bin)]
-        if use_imatrix and q in {"Q3_K_M", "Q4_K_S", "Q4_K_M"}:
+        if use_imatrix and q in IMATRIX_QUANTS:
             cmd += ["--imatrix", str(imatrix_path)]
         cmd += [str(f16_gguf), str(out_gguf), q]
         run_cmd(cmd, timeout_s=600)
@@ -157,11 +160,11 @@ def main() -> None:
             "quantization": q,
             "bytes": out_gguf.stat().st_size,
             "sha256": sha256_file(out_gguf),
-            "imatrix_used": use_imatrix and q in {"Q3_K_M", "Q4_K_S", "Q4_K_M"},
+            "imatrix_used": use_imatrix and q in IMATRIX_QUANTS,
             "smoke_output": smoke.strip()[-200:],
         })
 
-    if mmproj_gguf.is_file():
+    if not args.skip_mmproj and mmproj_gguf.is_file():
         manifest_items.append({
             "filename": mmproj_gguf.name,
             "quantization": "F16 (mmproj)",

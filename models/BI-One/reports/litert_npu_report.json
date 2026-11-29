@@ -1,0 +1,78 @@
+{
+  "target_device": {
+    "model": "HONOR VKP-NX9",
+    "soc": "SM8750",
+    "hexagon_arch": "v79",
+    "android_api": 37,
+    "abi": "arm64-v8a",
+    "total_ram_mib": 11238,
+    "observed_mem_available_kib": 3621404
+  },
+  "toolchain": {
+    "colab_session": "bi-one-npu-probe",
+    "colab_status": "stopped (0.00 CU/hr, 145.37 CU remaining)",
+    "litert_torch": "0.10.0",
+    "litert_lm": "0.20.0",
+    "ai_edge_litert": "2.3.0",
+    "ai_edge_litert_sdk_qualcomm": "2.3.0",
+    "qairt_version": "2.50.0",
+    "qairt_build_id": "260828221209",
+    "qnn_backend_api_version": "2.18.0",
+    "ai_edge_quantizer": "0.10.1",
+    "transformers": "5.24.1",
+    "torch": "2.14.1+cpu"
+  },
+  "control_validation": {
+    "architecture": "qwen3 (2-layer synthetic, split_cache=true, full softmax attention)",
+    "static_wi8_ai16_sm8750": {
+      "status": "ok",
+      "quantized_bytes": 1756928,
+      "compiled_bytes": 1856672,
+      "contains_dispatch_op": true,
+      "operator_codes": ["0:", "126:", "14:", "18:", "206:", "22:", "25:", "2:", "32:DISPATCH_OP", "39:", "40:", "65:", "76:", "9:"]
+    },
+    "static_wi4_ai16_sm8750": {
+      "status": "ok",
+      "quantized_bytes": 1036032,
+      "compiled_bytes": 1135776,
+      "contains_dispatch_op": true,
+      "operator_codes": ["0:", "126:", "14:", "18:", "206:", "22:", "25:", "2:", "32:DISPATCH_OP", "39:", "40:", "65:", "76:", "9:"]
+    }
+  },
+  "bi_one_qwen3_5_probe": {
+    "architecture": "qwen3_5 (4-layer synthetic hybrid: 3 linear_attention GatedDeltaNet + 1 full_attention)",
+    "split_cache_export": {
+      "status": "unsupported",
+      "error": "AttributeError: 'Qwen3_5StaticModelHFWrapper' object has no attribute 'model'",
+      "details": "litert_torch/generative/export_hf/core/split_cache/exportable_module.py requires uniform kv_slice_k/kv_slice_v layers and original_rotary_emb, whereas Qwen3_5 uses hybrid GatedDeltaNet linear_attention conv/recurrent states."
+    },
+    "dynamic_wi4b32_afp32_sm8750": {
+      "status": "unsupported",
+      "error": "ERROR: [qnn_compose_graph.cc:320] Unsupported quantization type. / apply_plugin failed to apply plugin.",
+      "details": "Qualcomm QNN HTP v79 AOT compiler in QAIRT 2.50.0.260828221209 rejects dynamic blockwise INT4 (dynamic_wi4b32_afp32) graphs used by BI-One-1.0-int4.litertlm."
+    },
+    "static_wi8_ai16_sm8750": {
+      "status": "unsupported",
+      "error": "RuntimeError: Encountered unresolved custom op: gated_delta_update. Node number 73 (gated_delta_update) failed to prepare."
+    },
+    "static_wi4_ai16_sm8750": {
+      "status": "unsupported",
+      "error": "RuntimeError: Encountered unresolved custom op: gated_delta_update. Node number 73 (gated_delta_update) failed to prepare."
+    },
+    "fp32_unquantized_sm8750": {
+      "status": "not_viable_for_mobile",
+      "toy_compiled_bytes": 11209528,
+      "operator_codes": ["0:", "108:", "126:", "14:", "151:", "18:", "206:", "22:", "25:", "2:", "32:DISPATCH_OP", "32:gated_delta_update", "36:", "39:", "40:", "47:", "4:", "53:", "57:", "65:", "66:", "72:", "73:", "74:", "76:", "7:", "83:", "9:"],
+      "details": "gated_delta_update falls back to CPU custom op while unquantized FP32 weights on 4B BI-One-1.0 require ~16.8 GB (source_fp32_tflite_bytes=16830332224), exceeding HONOR VKP-NX9 11,238 MiB RAM."
+    }
+  },
+  "conclusion": {
+    "sm8750_npu_viable_for_qwen3_5_4b": false,
+    "recommended_accelerators_for_bi_one_1_0": [
+      "Adreno 830 GPU via llama.cpp OpenCL (ggml-opencl with Adreno A8X kernels) for BI-One-1.0-Q4_K_S.gguf",
+      "LiteRT-LM 0.20.0 (CPU / OpenCL GPU) for BI-One-1.0-int4.litertlm"
+    ],
+    "app_qnn_runtime_enabled": true,
+    "note": "The app ships QNN HTP v79 + LiteRT dispatch enabled by default on main (BuildConfig.QUALCOMM_NPU_ENABLED=true) for SM8750 NPU-compiled standard transformer models, while BI-One 1.0 (Qwen3.5 hybrid GatedDeltaNet) runs via OpenCL GPU / CPU."
+  }
+}

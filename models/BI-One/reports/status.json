@@ -1,8 +1,8 @@
 {
   "project": "BI One 1.0",
   "developer": "Have an Idea",
-  "updated_at": "2026-11-28T23:58:30Z",
-  "phase": "BI One 1.0 Trained, Verified, Published (sidhrth/BI-1), Integrated as Primary Model on Better Intelligence 3.0.1, and Unit-Verified (409/410 Passed, 1 Skipped)",
+  "updated_at": "2026-11-29T11:08:00Z",
+  "phase": "OpenCL Adreno GPU + QNN 2.50 + LiteRT-LM 0.20.0 Verified on HONOR SM8750, Published to sidhrth/BI-1@a780173 & Integrated in App Catalog",
   "foundation": {
     "repo_id": "Qwen/Qwen3.5-4B",
     "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
@@ -16,10 +16,10 @@
   "compute_allowance": {
     "provisional_units": 200,
     "starting_balance": 209.90,
-    "used_units": 51.95,
-    "remaining_units": 157.95,
+    "used_units": 64.44,
+    "remaining_units": 145.46,
     "active_sessions": 0,
-    "gpu_used": "NVIDIA A100-SXM4-40GB (8.16 CU/hr; L4 returned HTTP 503)"
+    "gpu_used": "NVIDIA A100-SXM4-40GB + L4 + A100 High-RAM (LiteRT-LM lowering/quantization)"
   },
   "tooling": {
     "google_colab_cli_version": "0.8.0",
@@ -109,11 +109,30 @@
     },
     "model_catalog": {
       "library_matches_asset": true,
-      "entry_count": 27,
-      "featured_count": 7,
-      "sha256": "7530c0e45be5b86e6cd62303cf192f83966a0af65b2dbdd1c4fa11b28662c676",
-      "primary_model_filename": "BI-One-1.0-Q4_K_M.gguf",
+      "entry_count": 28,
+      "featured_count": 8,
+      "primary_model_filename": "BI-One-1.0-Q4_K_S.gguf",
+      "litert_model_filename": "BI-One-1.0-int4.litertlm",
       "placeholder_entries_added": false
+    },
+    "honor_vkp_nx9_device": {
+      "report": "models/BI-One/reports/honor_sm8750_gpu_npu_report.json",
+      "npu_probe_report": "models/BI-One/reports/litert_npu_report.json",
+      "device": "HONOR VKP-NX9 (SM8750, Adreno 830, Android 17 API 37, 11,238 MiB RAM)",
+      "opencl_gpu_detected": true,
+      "opencl_gpu_selected_by_auto": true,
+      "gguf_opencl_gpu_layers": 24,
+      "gguf_opencl_gpu_tps": 13.46,
+      "gguf_opencl_gpu_prefill_ms": 994,
+      "gguf_opencl_gpu_pss_mb": 1550.0,
+      "gguf_cpu_tps": 8.34,
+      "gguf_cpu_prefill_ms": 2550,
+      "gguf_cpu_pss_mb": 2808.4,
+      "litert_cpu_tps": 12.60,
+      "litert_cpu_pss_mb": 3400.6,
+      "qnn_libraries_present": true,
+      "cdsprpc_loaded": true,
+      "sm8750_npu_viable_for_qwen3_5_4b": false
     }
   },
   "completed_stages": [
@@ -130,7 +149,10 @@
     "Colab A100 VM stopped cleanly (0 active sessions, 0.00/hr, 157.95 compute units remaining)",
     "Published BI One 1.0 GGUF, mmproj, Stage-2 adapter, model card, and verified reports to Hugging Face (https://huggingface.co/sidhrth/BI-1, revision 17afff1a636a9bbf7bf57eeca5d78d4d87692149, 16 files size-verified)",
     "BI One 1.0 added to synchronized Better Intelligence 3.0.1 catalog (27 entries, 7 featured, ramMb=3118, layers=33, kvBytesPerToken=36864, SHA-256 7530c0e45be5b86e6cd62303cf192f83966a0af65b2dbdd1c4fa11b28662c676) and integrated as primary model across ModelLibrary, AutomaticModelSelector, AiCoreRepository, ModelPresentation, ModelCollectionCard, ModelsScreen, and CapabilitySetup (409/410 unit tests passed, 1 skipped)",
-    "Android ReasoningProfile, TaskRouter, NativeGguf.generateWithThinking, BI One metadata display, and IPC capability discovery integrated with NDK arm64-v8a clang++ compile and 7 exported JNI symbols verified"
+    "Android ReasoningProfile, TaskRouter, NativeGguf.generateWithThinking, BI One metadata display, and IPC capability discovery integrated with NDK arm64-v8a clang++ compile and 7 exported JNI symbols verified",
+    "Evaluated Q4_K_S (2,563,887,904 bytes, 12/15 raw), IQ4_XS (2,514,285,344 bytes, 12/15 raw, abstention regression), and Q3_K_M (2,262,063,904 bytes, 10/15 raw) on Colab L4; selected imatrix Q4_K_S (2,969 MiB @ 2048 ctx vs 3,118 MiB for Q4_K_M)",
+    "Exported and smoke-tested BI-One-1.0-int4.litertlm on Colab A100 High-RAM (2,380,703,888 bytes, dynamic_wi4b32_afp32, weights_in_model_graph=true for 0.18.0+ compatibility, validate_metadata=True, 3/3 CPU smoke prompts passed) and stopped Colab VMs (145.46 CU remaining)",
+    "Replaced BI-One-1.0-Q4_K_M.gguf with BI-One-1.0-Q4_K_S.gguf and added BI-One-1.0-int4.litertlm on Hugging Face sidhrth/BI-1 (revision 2deb4b3a99453b20096669637e06731edf4cf420, 20 verified files)"
   ],
   "checkpoints": [
     {
@@ -192,23 +214,58 @@
     {
       "name": "gguf_q4_k_m_llama_completion",
       "report": "models/BI-One/reports/gguf_eval_report.json",
-      "gguf": "BI-One-1.0-Q4_K_M.gguf",
+      "gguf": "BI-One-1.0-Q4_K_M.gguf (replaced)",
       "bytes": 2708804416,
       "passed": 12,
       "total": 15,
       "accuracy": 0.8,
       "note": "gsm8k_1 answered 72; ifeval_1 emitted valid JSON {\"status\": \"ok\", \"count\": 3} and bi_neuron_sequel stated neither source gives a release date, both wrapped by llama-completion <think></think> / > EOF by user stdout framing."
+    },
+    {
+      "name": "gguf_compact_variants_llama_completion",
+      "report": "models/BI-One/reports/gguf_compact_eval_report.json",
+      "selected_gguf": "BI-One-1.0-Q4_K_S.gguf",
+      "bytes": 2563887904,
+      "passed": 12,
+      "total": 15,
+      "accuracy": 0.8,
+      "mean_latency_s": 2.7,
+      "rejected_variants": [
+        { "gguf": "BI-One-1.0-IQ4_XS.gguf", "bytes": 2514285344, "passed": 12, "reason": "Dropped bi_neuron_sequel abstention and unsupported in GgufConstants.QuantizationType" },
+        { "gguf": "BI-One-1.0-Q3_K_M.gguf", "bytes": 2262063904, "passed": 10, "clean_passed": 11, "reason": "Hallucinated <tool_call> on math_1 and missed gpqa_1" }
+      ]
+    },
+    {
+      "name": "litert_lm_int4_smoke_eval",
+      "report": "models/BI-One/reports/litert_export_report.json",
+      "file": "BI-One-1.0-int4.litertlm",
+      "quantization_recipe": "dynamic_wi4b32_afp32",
+      "bytes": 2380703888,
+      "smoke_passed": 3,
+      "smoke_total": 3,
+      "note": "litert-lm run --backend=cpu --thinking=false --max-num-tokens=512 --temperature=0.0 passed smoke_math (102), typeright_en, and ifeval_json."
     }
   ],
   "artifacts_delivered": {
     "manifest": "models/BI-One/reports/gguf_export_manifest.json",
     "gguf_model": {
-      "path": "D:\\BI-Antigravity\\BetterIntelligence-1\\models\\BI-One-1.0-Q4_K_M.gguf",
-      "quantization": "Q4_K_M",
+      "path": "D:\\BI-Antigravity\\BetterIntelligence-1\\models\\BI-One-1.0-Q4_K_S.gguf",
+      "quantization": "Q4_K_S",
       "imatrix_used": true,
-      "bytes": 2708804416,
-      "sha256": "5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370",
+      "bytes": 2563887904,
+      "sha256": "0ea1b0e3f05d7fa5baa7f0f37333e73213177aece121f68f9d7c266b40b60da2",
+      "estimated_ram_2048_mib": 2969,
       "llama_cpp_version": "v0.8.0"
+    },
+    "litertlm_model": {
+      "path": "D:\\BI-Antigravity\\BetterIntelligence-1\\models\\BI-One-1.0-int4.litertlm",
+      "quantization": "dynamic_wi4b32_afp32",
+      "weights_in_model_graph": true,
+      "bytes": 2380703888,
+      "sha256": "a3968e921ea53cf79d99936f0a22daad70d93a08e2bc67db3716019c2515b735",
+      "max_num_tokens": 2048,
+      "supports_thinking": true,
+      "supports_function_calling": true
     },
     "mmproj_projector": {
       "path": "D:\\BI-Antigravity\\BetterIntelligence-1\\models\\mmproj-BI-One-1.0-F16.gguf",
@@ -222,14 +279,16 @@
     "manifest": "models/BI-One/reports/published_release.json",
     "repo": "sidhrth/BI-1",
     "repo_url": "https://huggingface.co/sidhrth/BI-1",
-    "revision": "17afff1a636a9bbf7bf57eeca5d78d4d87692149",
+    "revision": "903fbd6450ba0911fe2ad404c6b5c7f4e7338670",
     "uploaded_by": "sidhrth",
-    "verified_remote_files": 16,
-    "gguf_url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/BI-One-1.0-Q4_K_M.gguf",
-    "mmproj_url": "https://huggingface.co/sidhrth/BI-1/resolve/17afff1a636a9bbf7bf57eeca5d78d4d87692149/mmproj-BI-One-1.0-F16.gguf"
+    "verified_remote_files": 22,
+    "replaced_gguf": "BI-One-1.0-Q4_K_M.gguf (removed from main)",
+    "gguf_url": "https://huggingface.co/sidhrth/BI-1/resolve/903fbd6450ba0911fe2ad404c6b5c7f4e7338670/BI-One-1.0-Q4_K_S.gguf",
+    "litertlm_url": "https://huggingface.co/sidhrth/BI-1/resolve/903fbd6450ba0911fe2ad404c6b5c7f4e7338670/BI-One-1.0-int4.litertlm",
+    "mmproj_url": "https://huggingface.co/sidhrth/BI-1/resolve/903fbd6450ba0911fe2ad404c6b5c7f4e7338670/mmproj-BI-One-1.0-F16.gguf"
   },
   "blockers": [
-    "Local full APK rebuild (:app:assembleDebug) requires Windows 10/11 SDK (kernel32.lib) in VS 2022 for ggml-vulkan vulkan-shaders-gen host build, or a Linux/CI build",
-    "Multimodal LoRA SFT retry (requiring pixel cap before max_seq_length truncation) deferred after image-pad mismatch at step 25; base frozen native vision encoder is intact in mmproj-BI-One-1.0-F16.gguf"
+    "SM8750 QNN NPU AOT compilation for Qwen3.5 hybrid GatedDeltaNet is unsupported in litert-torch 0.10.0 / QAIRT 2.50.0; QNN 2.50.0 + dispatch 2.4.0 remain enabled for compatible QNN NPU packages while BI-One 1.0 uses Adreno OpenCL GPU / CPU",
+    "Windows CI/local full Vulkan host shader-gen requires Windows 10/11 SDK unless built with -PbiVulkan=false locally (Linux CI keeps biVulkan=true by default)"
   ]
 }

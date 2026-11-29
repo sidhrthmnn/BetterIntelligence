@@ -85,26 +85,36 @@ class BiOneIntegrationTest {
     @Test fun biOneCatalogEntryIsPrimaryModelWithPinnedHuggingFaceRelease() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val models = ModelLibrary.read(context).mapIndexed { index, model -> model.copy(id = index + 1L) }
-        val biOne = models.single { it.filename == "BI-One-1.0-Q4_K_M.gguf" }
+        val biOne = models.single { it.filename == "BI-One-1.0-Q4_K_S.gguf" }
 
         assertEquals("BI One 1.0", biOne.name)
         assertEquals("sidhrth/BI-1", biOne.huggingFaceRepo)
-        assertEquals("17afff1a636a9bbf7bf57eeca5d78d4d87692149", biOne.versionTag)
-        assertEquals("5bce214cd6af853e06372dafcc73250e0c7fbcfbe0773666600bcc335ac1d370", biOne.sha256Checksum)
+        assertEquals("903fbd6450ba0911fe2ad404c6b5c7f4e7338670", biOne.versionTag)
+        assertEquals("0ea1b0e3f05d7fa5baa7f0f37333e73213177aece121f68f9d7c266b40b60da2", biOne.sha256Checksum)
         assertTrue(ModelLibrary.isBiModel(biOne))
         assertTrue(ModelLibrary.isPrimaryModel(biOne))
         assertTrue(ModelLibrary.visibleInLibrary(biOne))
         assertTrue(biOne.isBaseModel)
         assertTrue(ModelLibrary.automaticUseAllowed(biOne))
-        assertEquals(3118L, ModelLibrary.memoryEstimate(biOne, 2048).totalMb)
+        assertEquals(2969L, ModelLibrary.memoryEstimate(biOne, 2048).totalMb)
+
+        val biOneLitert = models.single { it.filename == "BI-One-1.0-int4.litertlm" }
+        assertEquals("BI One 1.0 · LiteRT", biOneLitert.name)
+        assertEquals("sidhrth/BI-1", biOneLitert.huggingFaceRepo)
+        assertEquals("903fbd6450ba0911fe2ad404c6b5c7f4e7338670", biOneLitert.versionTag)
+        assertEquals("a3968e921ea53cf79d99936f0a22daad70d93a08e2bc67db3716019c2515b735", biOneLitert.sha256Checksum)
+        assertTrue(ModelLibrary.isBiModel(biOneLitert))
+        assertFalse(ModelLibrary.isPrimaryModel(biOneLitert))
+        assertTrue(ModelLibrary.visibleInLibrary(biOneLitert))
+        assertTrue(ModelLibrary.automaticUseAllowed(biOneLitert))
 
         val capableProfile = HardwareProfile(
             "Test", "Test", "14", 8192, 6144, 50, false,
             ModelMemoryPlanner.budget(8192, 6144), 512, 8, "arm64-v8a", true,
             20f, 64f, 80, 25f, false, "Normal", 0, false, 50, DeviceTier.PERFORMANCE
         )
-        assertEquals("BI-One-1.0-Q4_K_M.gguf", ModelLibrary.recommend(models, capableProfile)?.recommendedFilename)
-        assertEquals("BI-One-1.0-Q4_K_M.gguf", AutomaticModelSelector.recommend(models, capableProfile).primary?.filename)
+        assertEquals("BI-One-1.0-Q4_K_S.gguf", ModelLibrary.recommend(models, capableProfile)?.recommendedFilename)
+        assertEquals("BI-One-1.0-Q4_K_S.gguf", AutomaticModelSelector.recommend(models, capableProfile).primary?.filename)
 
         val lowRamProfile = capableProfile.copy(
             totalRamMb = 4096,
@@ -112,7 +122,7 @@ class BiOneIntegrationTest {
             safeModelRamLimitMb = 1536,
             tier = DeviceTier.ULTRA_LIGHT
         )
-        assertNotEquals("BI-One-1.0-Q4_K_M.gguf", ModelLibrary.recommend(models, lowRamProfile)?.recommendedFilename)
-        assertNotEquals("BI-One-1.0-Q4_K_M.gguf", AutomaticModelSelector.recommend(models, lowRamProfile).primary?.filename)
+        assertNotEquals("BI-One-1.0-Q4_K_S.gguf", ModelLibrary.recommend(models, lowRamProfile)?.recommendedFilename)
+        assertNotEquals("BI-One-1.0-Q4_K_S.gguf", AutomaticModelSelector.recommend(models, lowRamProfile).primary?.filename)
     }
 }

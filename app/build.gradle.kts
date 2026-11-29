@@ -1,4 +1,3 @@
-import java.net.URI
 import java.security.MessageDigest
 
 plugins {
@@ -8,17 +7,18 @@ plugins {
   alias(libs.plugins.roborazzi)
 }
 
-// Keep the unverified device-specific SDK out of Play builds until the physical
-// SM8750 validation checklist passes. This builds real QNN inference, not an
-// emulator delegate: ./gradlew -PbiQualcommNpu=true :app:assembleDebug
-val qualcommNpu = providers.gradleProperty("biQualcommNpu").map { it.toBooleanStrict() }.orElse(false)
+// Keep the Qualcomm SM8750 QNN runtime opt-outable for minimal CPU/Vulkan-only builds
+// (-PbiQualcommNpu=false), while shipping QNN v79 + LiteRT dispatch by default on main.
+val qualcommNpu = providers.gradleProperty("biQualcommNpu").map { it.toBooleanStrict() }.orElse(true)
+val vulkanEnabled = providers.gradleProperty("biVulkan").map { it.toBooleanStrict() }.orElse(true)
+val openclEnabled = providers.gradleProperty("biOpenCl").map { it.toBooleanStrict() }.orElse(true)
 val qnnRuntime by configurations.creating { isTransitive = false }
+val qualcommDispatch by configurations.creating { isTransitive = false }
 val qualcommOutput = layout.buildDirectory.dir("generated/qualcomm-npu")
 val prepareQualcommNpu by tasks.registering {
   notCompatibleWithConfigurationCache("Optional vendor extraction uses Gradle project copy operations")
   inputs.property("enabled", qualcommNpu)
-  inputs.files(qnnRuntime)
-  inputs.file(rootProject.file("third_party/litert-samples-LICENSE"))
+  inputs.files(qnnRuntime, qualcommDispatch)
   outputs.dir(qualcommOutput)
   doLast {
     val output = qualcommOutput.get().asFile
@@ -26,7 +26,7 @@ val prepareQualcommNpu by tasks.registering {
     if (qualcommNpu.get()) {
       val runtimeSha = MessageDigest.getInstance("SHA-256").digest(qnnRuntime.singleFile.readBytes())
         .joinToString("") { "%02x".format(it) }
-      check(runtimeSha == "a6b9b9f07f7cb968a9df70d83b032463975a90317a366b1c559bcb7f4532b4e3") { "Qualcomm QNN runtime checksum mismatch" }
+      check(runtimeSha == "b507656e4031d8aa6a7ab0fecf725b941096737ad7440ad7ea288f7c9cc9d743") { "Qualcomm QNN runtime checksum mismatch" }
       copy {
         from(zipTree(qnnRuntime.singleFile))
         include("jni/arm64-v8a/libQnnHtp.so", "jni/arm64-v8a/libQnnSystem.so",
@@ -38,20 +38,25 @@ val prepareQualcommNpu by tasks.registering {
       copy {
         from(zipTree(qnnRuntime.singleFile))
         include("LICENSE.pdf", "NOTICE.txt")
-        into(output.resolve("assets/licenses/qualcomm-qnn-2.44.0"))
+        into(output.resolve("assets/licenses/qualcomm-qnn-2.50.0"))
       }
-      // Google's Apache-licensed dispatch bridge, pinned independently of QNN.
-      // Never fetch a moving main-branch binary or silently update vendor ABI.
+      val dispatchSha = MessageDigest.getInstance("SHA-256").digest(qualcommDispatch.singleFile.readBytes())
+        .joinToString("") { "%02x".format(it) }
+      check(dispatchSha == "c37619fa0670466a150dce0cab46b76576f99f5ea995d6c687fa9acddc5fd7cf") { "Qualcomm dispatch runtime checksum mismatch" }
+      copy {
+        from(zipTree(qualcommDispatch.singleFile))
+        include("jni/arm64-v8a/libLiteRtDispatch_Qualcomm.so")
+        into(output.resolve("jniLibs"))
+        eachFile { path = path.removePrefix("jni/") }
+        includeEmptyDirs = false
+      }
       val bridge = output.resolve("jniLibs/arm64-v8a/libLiteRtDispatch_Qualcomm.so")
-      URI("https://raw.githubusercontent.com/google-ai-edge/litert-samples/9ec0c9c0377cf59f84d5000bebd049c98f291e72/samples/litert/qualcomm/gemma3/npu/app/src/main/jniLibs/arm64-v8a/libLiteRtDispatch_Qualcomm.so")
-        .toURL().openConnection().apply { connectTimeout = 30_000; readTimeout = 60_000 }.getInputStream().use { source ->
-          bridge.outputStream().use { source.copyTo(it) }
-        }
       val sha = MessageDigest.getInstance("SHA-256").digest(bridge.readBytes())
         .joinToString("") { "%02x".format(it) }
-      check(sha == "9c039e24d7b80c5a213455cb29f9c2766125dca5f135fa9111c3ef224792e95f") { "Qualcomm dispatch checksum mismatch" }
+      check(sha == "a5cdbc8da207eae2f9822fe6b19c61a8d26a584dbc71bb7a986b82195887a74e") { "Qualcomm dispatch binary checksum mismatch" }
       copy {
-        from(rootProject.file("third_party/litert-samples-LICENSE"))
+        from(zipTree(qualcommDispatch.singleFile))
+        include("LICENSE", "THIRD_PARTY_NOTICE.txt")
         into(output.resolve("assets/licenses/litert-qualcomm-dispatch"))
       }
     } else output.mkdirs()
@@ -85,7 +90,11 @@ android {
     applicationId = "com.aistudio.betterintelligence.mobile"
     minSdk = 24
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-    externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
+    externalNativeBuild { cmake { arguments += listOf(
+      "-DCMAKE_BUILD_TYPE=Release",
+      "-DBI_ENABLE_VULKAN=${if (vulkanEnabled.get()) "ON" else "OFF"}",
+      "-DBI_ENABLE_OPENCL=${if (openclEnabled.get()) "ON" else "OFF"}"
+    ) } }
     targetSdk = 36
     versionCode = 39
     versionName = "3.0.1"
@@ -157,6 +166,8 @@ android {
   sourceSets.getByName("main").assets.directories += rustOutput.get().dir("assets").asFile.absolutePath
   // Backend.NPU resolves vendor libraries via applicationInfo.nativeLibraryDir.
   if (qualcommNpu.get()) packaging.jniLibs.useLegacyPackaging = true
+  // Never package the OpenCL build-time link stub; Android loads /vendor/lib64/libOpenCL.so via <uses-native-library>.
+  packaging.jniLibs.excludes += "**/libOpenCL.so"
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -175,7 +186,10 @@ tasks.withType<Test>().configureEach {
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
-  if (qualcommNpu.get()) qnnRuntime("com.qualcomm.qti:qnn-runtime:2.44.0@aar")
+  if (qualcommNpu.get()) {
+    qnnRuntime("com.qualcomm.qti:qnn-runtime:2.50.0@aar")
+    qualcommDispatch("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.4.0@aar")
+  }
   implementation("org.jsoup:jsoup:1.23.2")
   implementation("androidx.work:work-runtime-ktx:2.11.2")
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")

@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 namespace {
@@ -28,7 +29,7 @@ int loadedLayers = 0;
 std::atomic<int> observedLayers{0};
 ggml_backend_dev_t gpu = nullptr;
 bool probed = false;
-std::string gpuReason = "Not probed", gpuName;
+std::string gpuReason = "Not probed", gpuName, gpuBackend;
 size_t gpuFree = 0, gpuTotal = 0;
 
 void initialize() {
@@ -44,44 +45,106 @@ void initialize() {
     });
 }
 
-// Preflight before upstream registration, which aborts on a pre-1.2 loader.
-// No vendor-name guessing. Exclude software Vulkan and require actual compute
-// queues, 16-bit storage and the features used by this pinned backend.
-void probeGpu() {
-    if (probed) return;
-    probed = true;
+bool probeOpenCl(std::string &outReason) {
+    gpuFree = 0; gpuTotal = 0; gpuBackend.clear(); gpuName.clear();
+    void *loader = dlopen("libOpenCL.so", RTLD_NOW | RTLD_LOCAL);
+    if (!loader) { outReason = "Android OpenCL runtime unavailable"; return false; }
+    struct Close { void *p; ~Close() { dlclose(p); } } close{loader};
+    using cl_int = int32_t;
+    using cl_uint = uint32_t;
+    using cl_ulong = uint64_t;
+    using cl_platform_id = void *;
+    using cl_device_id = void *;
+    using PfnGetPlatforms = cl_int (*)(cl_uint, cl_platform_id *, cl_uint *);
+    using PfnGetDevices = cl_int (*)(cl_platform_id, cl_ulong, cl_uint, cl_device_id *, cl_uint *);
+    using PfnGetDeviceInfo = cl_int (*)(cl_device_id, cl_uint, size_t, void *, size_t *);
+    constexpr cl_ulong BI_CL_DEVICE_TYPE_GPU = 1ULL << 2;
+    constexpr cl_uint BI_CL_DEVICE_NAME = 0x102B;
+    constexpr cl_uint BI_CL_DEVICE_VERSION = 0x102F;
+    constexpr cl_uint BI_CL_DRIVER_VERSION = 0x102D;
+    auto getPlatforms = reinterpret_cast<PfnGetPlatforms>(dlsym(loader, "clGetPlatformIDs"));
+    auto getDevices = reinterpret_cast<PfnGetDevices>(dlsym(loader, "clGetDeviceIDs"));
+    auto getDeviceInfo = reinterpret_cast<PfnGetDeviceInfo>(dlsym(loader, "clGetDeviceInfo"));
+    if (!getPlatforms || !getDevices || !getDeviceInfo) { outReason = "OpenCL discovery symbols unavailable"; return false; }
+    cl_uint nPlatforms = 0;
+    if (getPlatforms(0, nullptr, &nPlatforms) != 0 || nPlatforms == 0) { outReason = "No OpenCL platform found"; return false; }
+    std::vector<cl_platform_id> platforms(std::min<cl_uint>(nPlatforms, 8));
+    if (getPlatforms(static_cast<cl_uint>(platforms.size()), platforms.data(), &nPlatforms) != 0) { outReason = "OpenCL platform enumeration failed"; return false; }
+    std::string detectedName;
+    for (cl_uint p = 0; p < std::min<cl_uint>(nPlatforms, platforms.size()); ++p) {
+        cl_uint nDevices = 0;
+        if (getDevices(platforms[p], BI_CL_DEVICE_TYPE_GPU, 0, nullptr, &nDevices) != 0 || nDevices == 0) continue;
+        std::vector<cl_device_id> devs(std::min<cl_uint>(nDevices, 4));
+        if (getDevices(platforms[p], BI_CL_DEVICE_TYPE_GPU, static_cast<cl_uint>(devs.size()), devs.data(), &nDevices) != 0) continue;
+        for (cl_uint d = 0; d < std::min<cl_uint>(nDevices, devs.size()); ++d) {
+            char name[256] = {}, version[128] = {}, driver[128] = {};
+            getDeviceInfo(devs[d], BI_CL_DEVICE_NAME, sizeof(name) - 1, name, nullptr);
+            getDeviceInfo(devs[d], BI_CL_DEVICE_VERSION, sizeof(version) - 1, version, nullptr);
+            getDeviceInfo(devs[d], BI_CL_DRIVER_VERSION, sizeof(driver) - 1, driver, nullptr);
+            std::string devStr = name;
+            if (devStr.find("SwiftShader") != std::string::npos || devStr.find("llvmpipe") != std::string::npos) continue;
+            detectedName = devStr.empty() ? std::string("OpenCL GPU") : devStr;
+            if (driver[0]) detectedName += std::string(" (OpenCL, ") + driver + ")";
+            break;
+        }
+        if (!detectedName.empty()) break;
+    }
+    if (detectedName.empty()) { outReason = "No hardware OpenCL GPU device"; return false; }
+    try {
+        auto reg = ggml_backend_load("libggml-opencl.so");
+        if (!reg || ggml_backend_reg_dev_count(reg) == 0) { outReason = "Packaged OpenCL backend could not register device"; return false; }
+        auto candidate = ggml_backend_reg_dev_get(reg, 0);
+        auto backend = ggml_backend_dev_init(candidate, nullptr);
+        if (!backend) { outReason = "OpenCL backend initialisation failed"; return false; }
+        ggml_backend_free(backend);
+        gpu = candidate;
+        gpuBackend = "OpenCL";
+        gpuName = detectedName;
+        ggml_backend_dev_memory(gpu, &gpuFree, &gpuTotal);
+        outReason = "OpenCL runtime ready; model compatibility needs a successful load and decode";
+        return true;
+    } catch (const std::exception &e) {
+        gpu = nullptr; gpuBackend.clear(); gpuName.clear(); gpuFree = 0; gpuTotal = 0;
+        outReason = e.what();
+        return false;
+    }
+}
+
+bool probeVulkan(std::string &outReason) {
+    gpuFree = 0; gpuTotal = 0; gpuBackend.clear(); gpuName.clear();
     void *loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
-    if (!loader) { gpuReason = "Android Vulkan loader unavailable"; return; }
+    if (!loader) { outReason = "Android Vulkan loader unavailable"; return false; }
     struct Close { void *p; ~Close() { dlclose(p); } } close{loader};
     auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(loader, "vkGetInstanceProcAddr"));
-    if (!get) { gpuReason = "Vulkan entry point unavailable"; return; }
+    if (!get) { outReason = "Vulkan entry point unavailable"; return false; }
     auto versionFn = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(get(nullptr, "vkEnumerateInstanceVersion"));
     uint32_t version = 0;
     if (!versionFn || versionFn(&version) != VK_SUCCESS || version < VK_API_VERSION_1_2) {
-        gpuReason = "Packaged backend requires Vulkan 1.2"; return;
+        outReason = "Packaged backend requires Vulkan 1.2"; return false;
     }
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.apiVersion = VK_API_VERSION_1_2;
     VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; info.pApplicationInfo = &app;
     auto create = reinterpret_cast<PFN_vkCreateInstance>(get(nullptr, "vkCreateInstance"));
     VkInstance instance = VK_NULL_HANDLE;
-    if (!create || create(&info, nullptr, &instance) != VK_SUCCESS) { gpuReason = "Vulkan instance creation failed"; return; }
+    if (!create || create(&info, nullptr, &instance) != VK_SUCCESS) { outReason = "Vulkan instance creation failed"; return false; }
     auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(get(instance, "vkDestroyInstance"));
     struct Instance { VkInstance i; PFN_vkDestroyInstance d; ~Instance() { if (d) d(i, nullptr); } } cleanup{instance, destroy};
-    if (!destroy) { gpuReason = "Vulkan instance cleanup entry point missing"; return; }
+    if (!destroy) { outReason = "Vulkan instance cleanup entry point missing"; return false; }
     auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(get(instance, "vkEnumeratePhysicalDevices"));
     auto properties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(get(instance, "vkGetPhysicalDeviceProperties"));
     auto features = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(get(instance, "vkGetPhysicalDeviceFeatures2"));
     auto queues = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(get(instance, "vkGetPhysicalDeviceQueueFamilyProperties"));
-    if (!enumerate || !properties || !features || !queues) { gpuReason = "Required Vulkan 1.2 entry points missing"; return; }
+    if (!enumerate || !properties || !features || !queues) { outReason = "Required Vulkan 1.2 entry points missing"; return false; }
     uint32_t count = 0;
-    if (enumerate(instance, &count, nullptr) != VK_SUCCESS || count == 0) { gpuReason = "No Vulkan device"; return; }
+    if (enumerate(instance, &count, nullptr) != VK_SUCCESS || count == 0) { outReason = "No Vulkan device"; return false; }
     std::vector<VkPhysicalDevice> devices(count);
-    if (enumerate(instance, &count, devices.data()) != VK_SUCCESS) { gpuReason = "Cannot enumerate Vulkan devices"; return; }
+    if (enumerate(instance, &count, devices.data()) != VK_SUCCESS) { outReason = "Cannot enumerate Vulkan devices"; return false; }
     int selected = -1;
-    gpuReason = "No hardware Vulkan 1.2 compute device with 16-bit storage";
+    outReason = "No hardware Vulkan 1.2 compute device with 16-bit storage";
+    std::string detectedName;
     for (uint32_t i = 0; i < count; ++i) {
         VkPhysicalDeviceProperties props{}; properties(devices[i], &props);
-        if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) { gpuReason = std::string("Software Vulkan is not GPU acceleration: ") + props.deviceName; continue; }
+        if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) { outReason = std::string("Software Vulkan is not GPU acceleration: ") + props.deviceName; continue; }
         if (props.apiVersion < VK_API_VERSION_1_2) continue;
         std::string name = props.deviceName;
         if (name.find("SwiftShader") != std::string::npos || name.find("llvmpipe") != std::string::npos) continue;
@@ -92,22 +155,42 @@ void probeGpu() {
         uint32_t n = 0; queues(devices[i], &n, nullptr);
         std::vector<VkQueueFamilyProperties> families(n); queues(devices[i], &n, families.data());
         if (std::none_of(families.begin(), families.end(), [](const auto &q) { return q.queueCount && (q.queueFlags & VK_QUEUE_COMPUTE_BIT); })) continue;
-        selected = i; gpuName = name + " (driver " + std::to_string(props.driverVersion) + ", API " + std::to_string(props.apiVersion) + ")"; break;
+        selected = i; detectedName = name + " (driver " + std::to_string(props.driverVersion) + ", API " + std::to_string(props.apiVersion) + ")"; break;
     }
-    if (selected < 0) return;
+    if (selected < 0) return false;
     setenv("GGML_VK_VISIBLE_DEVICES", std::to_string(selected).c_str(), 1);
     try {
         auto reg = ggml_backend_load("libggml-vulkan.so");
-        if (!reg || ggml_backend_reg_dev_count(reg) == 0) { gpuReason = "Packaged Vulkan backend rejected device"; return; }
-        gpu = ggml_backend_reg_dev_get(reg, 0);
+        if (!reg || ggml_backend_reg_dev_count(reg) == 0) { outReason = "Packaged Vulkan backend rejected device"; return false; }
+        auto candidate = ggml_backend_reg_dev_get(reg, 0);
         // This creates the real backend/logical device. Model operators are
         // checked separately by preparing and decoding a warm-up graph.
-        auto backend = ggml_backend_dev_init(gpu, nullptr);
-        if (!backend) { gpu = nullptr; gpuReason = "Vulkan backend initialisation failed"; return; }
+        auto backend = ggml_backend_dev_init(candidate, nullptr);
+        if (!backend) { outReason = "Vulkan backend initialisation failed"; return false; }
         ggml_backend_free(backend);
+        gpu = candidate;
+        gpuBackend = "Vulkan";
+        gpuName = detectedName;
         ggml_backend_dev_memory(gpu, &gpuFree, &gpuTotal);
-        gpuReason = "Vulkan runtime ready; model compatibility needs a successful load and decode";
-    } catch (const std::exception &e) { gpu = nullptr; gpuReason = e.what(); }
+        outReason = "Vulkan runtime ready; model compatibility needs a successful load and decode";
+        return true;
+    } catch (const std::exception &e) {
+        gpu = nullptr; gpuBackend.clear(); gpuName.clear(); gpuFree = 0; gpuTotal = 0;
+        outReason = e.what();
+        return false;
+    }
+}
+
+// Preflight before upstream registration, which aborts on a pre-1.2 loader.
+// Prefer Adreno-tuned OpenCL when hardware OpenCL GPU is available, and fall
+// back to Vulkan 1.2 compute devices. Software drivers are excluded in both.
+void probeGpu() {
+    if (probed) return;
+    probed = true;
+    std::string clReason, vkReason;
+    if (probeOpenCl(clReason)) { gpuReason = clReason; return; }
+    if (probeVulkan(vkReason)) { gpuReason = vkReason; return; }
+    gpuReason = "OpenCL: " + clReason + "; Vulkan: " + vkReason;
 }
 
 std::string quoted(const std::string &s) {
@@ -147,7 +230,8 @@ Java_com_example_engine_NativeGguf_runtimeInfo(JNIEnv *env, jobject, jboolean al
         initialize(); if (allowGpuProbe) probeGpu();
         if (gpu) ggml_backend_dev_memory(gpu, &gpuFree, &gpuTotal);
         std::ostringstream json;
-        json << "{\"gpuAvailable\":" << (gpu ? "true" : "false") << ",\"gpuName\":" << quoted(gpuName)
+        json << "{\"gpuAvailable\":" << (gpu ? "true" : "false") << ",\"gpuBackend\":" << quoted(gpuBackend)
+             << ",\"gpuName\":" << quoted(gpuName)
              << ",\"gpuReason\":" << quoted(gpuReason) << ",\"gpuFreeBytes\":" << gpuFree
              << ",\"gpuTotalBytes\":" << gpuTotal << ",\"cpuBuild\":" << quoted(llama_print_system_info()) << "}";
         return array(env, json.str());
@@ -189,13 +273,14 @@ Java_com_example_engine_NativeGguf_prepare(JNIEnv *env, jobject, jbyteArray path
                 cp.n_threads = threads; cp.n_threads_batch = threads;
                 using Context = std::unique_ptr<llama_context, decltype(&llama_free)>;
                 Context warmup(llama_init_from_model(model.get(), cp), llama_free);
-                if (!warmup) throw std::runtime_error("Vulkan context allocation failed");
+                const char *tag = gpuBackend.empty() ? "GPU" : gpuBackend.c_str();
+                if (!warmup) throw std::runtime_error(std::string(tag) + " context allocation failed");
                 llama_token token = llama_vocab_bos(llama_model_get_vocab(model.get()));
                 if (token < 0) token = 0;
-                if (llama_decode(warmup.get(), llama_batch_get_one(&token, 1))) throw std::runtime_error("Vulkan model warm-up failed");
+                if (llama_decode(warmup.get(), llama_batch_get_one(&token, 1))) throw std::runtime_error(std::string(tag) + " model warm-up failed");
                 llama_synchronize(warmup.get());
-                if (proof.matrixOps == 0) throw std::runtime_error("Vulkan warm-up executed no GPU matrix operations; using CPU");
-                __android_log_print(ANDROID_LOG_INFO, "BetterGguf", "Verified Vulkan: %d offloaded layers, %d GPU matrix operations", observedLayers.load(), proof.matrixOps);
+                if (proof.matrixOps == 0) throw std::runtime_error(std::string(tag) + " warm-up executed no GPU matrix operations; using CPU");
+                __android_log_print(ANDROID_LOG_INFO, "BetterGguf", "Verified %s: %d offloaded layers, %d GPU matrix operations", tag, observedLayers.load(), proof.matrixOps);
             }
         } catch (...) { model.reset(); throw; }
         path = next;
