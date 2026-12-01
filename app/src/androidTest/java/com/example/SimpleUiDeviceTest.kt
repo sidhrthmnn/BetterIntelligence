@@ -1,6 +1,11 @@
 package com.example
 
 import android.graphics.Bitmap
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.webkit.WebView
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -56,15 +61,13 @@ class SimpleUiDeviceTest {
                 }
             }
             if (InstrumentationRegistry.getArguments().getString("reportFormLive") == "true") {
-                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                check(Build.VERSION.SDK_INT >= 29) { "The opt-in report check needs Android 10 or later." }
                 compose.runOnUiThread { vm.selectTab(AppTab.CHAT) }
                 compose.onNodeWithTag("answer_actions").assertIsDisplayed().performClick()
                 compose.onNodeWithText("Report response").assertIsDisplayed().performClick()
                 compose.onNodeWithText("Only the details you enter and submit", substring = true).assertIsDisplayed()
                 compose.waitUntil(45_000) {
-                    instrumentation.uiAutomation.rootInActiveWindow
-                        ?.findAccessibilityNodeInfosByText("What was the problem with the response?")
-                        ?.isNotEmpty() == true
+                    compose.runOnUiThread { WindowInspector.getGlobalWindowViews().any(::showsReportForm) }
                 }
                 compose.onNodeWithText("Close").performClick()
             }
@@ -74,6 +77,13 @@ class SimpleUiDeviceTest {
             repository.deleteConversation(example)
         }
     }
+
+    private fun showsReportForm(view: View): Boolean = when (view) {
+        is WebView -> view.isShown && view.title == "Better Intelligence response report" && view.progress >= 95
+        is ViewGroup -> (0 until view.childCount).any { showsReportForm(view.getChildAt(it)) }
+        else -> false
+    }
+
     private fun capture(name: String) {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
