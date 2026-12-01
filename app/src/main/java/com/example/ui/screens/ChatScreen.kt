@@ -103,7 +103,8 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
                     }
                 } else {
                     LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("chat_messages"),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
                         items(messages.asReversed(), key = { it.id }) { message ->
                             val latest = message.id == messages.lastOrNull()?.id && live == null
                             val previousAttachment = latest && messages.dropLast(1).lastOrNull()?.content?.contains("\n\nAttachment •") == true
@@ -303,7 +304,8 @@ private fun ChatInput(state: ChatComposerState, busy: Boolean, vision: Boolean, 
                 }
             }
             TextField(value = state.draft, onValueChange = chat::updateDraft, placeholder = {
-                Text("Message Better Intelligence…", color = colors.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Message Better Intelligence…", color = colors.secondary, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }, enabled = !busy, textStyle = MaterialTheme.typography.bodyLarge, maxLines = 5,
                 modifier = Modifier.weight(1f).testTag("chat_input"),
                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,

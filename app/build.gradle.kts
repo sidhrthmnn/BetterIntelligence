@@ -102,7 +102,9 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["localAiExported"] = "true"
-    val reportForm = providers.gradleProperty("biReportFormUrl").orNull.orEmpty().trim()
+    val reportForm = providers.gradleProperty("biReportFormUrl").orElse(
+      "https://docs.google.com/forms/d/e/1FAIpQLSc3j0_wHSlidLtmFijmMbmUJgXynHP7ybdW6pyDCw5B8H4vAg/viewform"
+    ).get().trim()
     if (reportForm.isNotBlank()) {
       val formUri = URI(reportForm)
       require(formUri.scheme == "https" && formUri.host != null && formUri.userInfo == null && formUri.fragment == null) {

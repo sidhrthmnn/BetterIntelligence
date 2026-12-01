@@ -10,7 +10,7 @@ Chat, documents, media analysis and connected-app inference run on your Android 
 
 Files picked for a chat are read locally. Chat stores the attachment label and answer, with document or image bytes held temporarily for analysis. Local dictation uses Android's on-device speech recognition and requests microphone permission only when you use it. Read aloud uses an installed offline Android voice. The chat-history import reads only Neuron JSON that you choose or paste. It does not open Neuron's private files.
 
-Where response reporting is available, opening the form connects to our reporting service over HTTPS. BI does not attach your chat. The form sends the details you enter and submit so the developer can review your report.
+Choosing Report response opens the developer's Google Form over HTTPS. You can submit without signing in. BI does not attach your chat. Google Forms receives the details you enter and submit so the developer can review your report.
 
 ## Optional public web research
 

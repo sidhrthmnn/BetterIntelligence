@@ -55,6 +55,19 @@ class SimpleUiDeviceTest {
                     capture("${theme.lowercase()}-${screen.name.lowercase()}.png")
                 }
             }
+            if (InstrumentationRegistry.getArguments().getString("reportFormLive") == "true") {
+                val instrumentation = InstrumentationRegistry.getInstrumentation()
+                compose.runOnUiThread { vm.selectTab(AppTab.CHAT) }
+                compose.onNodeWithTag("answer_actions").assertIsDisplayed().performClick()
+                compose.onNodeWithText("Report response").assertIsDisplayed().performClick()
+                compose.onNodeWithText("Only the details you enter and submit", substring = true).assertIsDisplayed()
+                compose.waitUntil(45_000) {
+                    instrumentation.uiAutomation.rootInActiveWindow
+                        ?.findAccessibilityNodeInfosByText("What was the problem with the response?")
+                        ?.isNotEmpty() == true
+                }
+                compose.onNodeWithText("Close").performClick()
+            }
         } finally {
             compose.runOnUiThread { vm.setAppearance(previous); vm.selectTab(AppTab.MODELS); chat.open(previousConversation) }
             compose.waitUntil(15_000) { chat.composer.value.conversationId != example }
