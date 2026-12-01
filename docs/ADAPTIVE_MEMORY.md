@@ -25,3 +25,17 @@ Run the Kotlin test suite, Android lint/build and the Rust tests. The opt-in And
 - `SimpleUiDeviceTest` with `simpleUi=true` covers the first message and reply placement and the Memory & performance screen across light, dark and AMOLED modes.
 - `LiteRtReleaseDeviceTest` with a staged verified Qwen3 0.6B LiteRT package and SmolLM2 135M GGUF checks native generation, cancellation and engine switching.
 - `ServiceIntegrationSetupTest` and `RustServiceCompatibilityTest` exercise the service from a separate Android app UID.
+
+## Build 44 emulator comparison
+
+One Android 16 x86_64 emulator with approximately 4 GB RAM ran the same SmolLM2 360M GGUF chat prompt before and after the change. Each row is one observed completion. The model and prompt were the same, the generated token counts differed, and host build load varied between trials. PSS is a process sample at decode completion and may miss transient allocations.
+
+| Configuration | Prompt batch | Key / value cache | Sampled PSS | Load | First token | Decode | End to end |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Before Adaptive Memory | 128 | F16 / F16 | 613 MB | 1.02 s | 36.25 s | 5.53 tok/s | 42.68 s |
+| Automatic | 128 | F16 / F16 | 614 MB | 0.39 s | 44.80 s | 2.32 tok/s | 63.18 s |
+| Low RAM | 32 | Q8 / F16 | 558 MB | 1.28 s | 43.42 s | 3.13 tok/s | 50.51 s |
+
+The Low RAM sample used about 55 MB less process memory than the pre-change sample. The throughput and latency figures are observations from the emulator. They are insufficient to establish a speed or response-quality trend. The 4, 6, 8, 12 and 16 GB policy cases use synthetic resource snapshots. Physical-device GPU/NPU allocations, sustained battery and thermal behaviour, long-conversation performance and larger-model admission still require device measurements.
+
+The checksum-verified Qwen3 0.6B LiteRT package answered the arithmetic check through CPU and Automatic, which selected CPU after an unsuccessful GPU validation. The explicit CPU sample measured 12.04 s load, 6.76 s to first token, 4.13 tok/s and 973 MB sampled PSS. The already-loaded Automatic sample measured 4.47 s to first token, 4.55 tok/s and 972 MB sampled PSS. The emulator also verified cancellation and switching back to GGUF. CPU timings are observations, and no GPU or NPU acceleration result is inferred from them.
