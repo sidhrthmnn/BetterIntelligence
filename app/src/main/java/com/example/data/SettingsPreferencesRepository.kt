@@ -75,7 +75,8 @@ class SettingsPreferencesRepository(private val context: Context) {
     }
 
     private val preferences = context.dataStore.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-    val appearance = preferences.map { if (it[KEY_APPEARANCE] == "LIGHT" || it[KEY_APPEARANCE] == null && it[KEY_DARK_THEME] == "false") "LIGHT" else "AMOLED" }
+    val appearance = preferences.map { values -> values[KEY_APPEARANCE]?.takeIf { it in setOf("LIGHT", "DARK", "AMOLED") }
+        ?: if (values[KEY_DARK_THEME] == "false") "LIGHT" else "DARK" }
     // A new search destination needs a new disclosure; never expand an old consent silently.
     val webAllowed = preferences.map { webConsentAccepted(it[KEY_WEB_ALLOWED], it[KEY_WEB_RESEARCH_CONSENT]) }
     val webMode = preferences.map { it[KEY_WEB_MODE] ?: if (webConsentAccepted(it[KEY_WEB_ALLOWED], it[KEY_WEB_RESEARCH_CONSENT])) "AUTO" else "OFF" }
@@ -105,7 +106,7 @@ class SettingsPreferencesRepository(private val context: Context) {
     suspend fun saveForegroundEnabled(enabled: Boolean) { context.dataStore.edit { it[KEY_FOREGROUND_SERVICE] = enabled.toString() } }
     suspend fun saveAppearance(value: String) {
         require(value in setOf("LIGHT", "DARK", "AMOLED"))
-        context.dataStore.edit { it[KEY_APPEARANCE] = if (value == "DARK") "AMOLED" else value; it[KEY_DARK_THEME] = (value != "LIGHT").toString() }
+        context.dataStore.edit { it[KEY_APPEARANCE] = value; it[KEY_DARK_THEME] = (value != "LIGHT").toString() }
     }
     suspend fun saveWebAllowed(value: Boolean) { context.dataStore.edit {
         it[KEY_WEB_ALLOWED] = value.toString()

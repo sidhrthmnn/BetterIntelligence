@@ -12,6 +12,7 @@ import com.google.ai.edge.litertlm.Modality
 import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import com.example.data.AiCoreRepository
 
 internal data class TaskResult(
     val text: String = "",
@@ -79,4 +80,32 @@ internal class LiteRtMediaBackend(private val engine: InferenceEngine) {
             }
         }
     }
+}
+
+/** One admission and fallback path for both chat images and external media. */
+internal suspend fun AiCoreRepository.runMediaTask(pkg: String, request: TaskRequest, config: CapabilitySettings, bytes: ByteArray,
+    onModel: (ModelEntity) -> Unit, phase: (String) -> Unit, stream: (String) -> Unit): TaskResult {
+    val candidates = orderedTaskModels(request.type, pkg, request.modelId, true, config)
+    if (candidates.isEmpty()) throw TaskFailure("MODEL_REQUIRED", if (request.type.input == "image")
+        "Install a compatible vision model in Models." else "Install a compatible audio model in Models.")
+    val cap = taskSettings.resourcePolicy.value.maxMemoryMb
+    val backend = LiteRtMediaBackend(engine)
+    var rejected: TaskFailure? = null
+    for (model in candidates.take(3)) {
+        if (cap > 0 && TaskModels.estimateMb(model, request.type) > cap) continue
+        onModel(model)
+        var streamed = false
+        try {
+            return withTaskModel(model) { file ->
+                backend.run(model, file, request, config, bytes, phase) { delta -> streamed = true; stream(delta) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: TaskFailure) { if (streamed) throw e else rejected = e }
+        catch (e: Exception) {
+            if (streamed) throw e
+            android.util.Log.w("BiMediaInference", "Media initialization failed: ${e.javaClass.simpleName}")
+            rejected = TaskFailure("INFERENCE_FAILED", "A compatible media model could not start. Try another downloaded model.")
+        }
+    }
+    throw rejected ?: TaskFailure("RESOURCE_LIMIT", "The media models exceed the configured memory limit.")
 }

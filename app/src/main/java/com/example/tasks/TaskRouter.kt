@@ -27,14 +27,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** One resource-owning task at a time. Priority applies at safe task boundaries. */
 internal class TaskRouter(private val context: Context, private val repository: AiCoreRepository, private val scope: CoroutineScope) {
     private val settings = repository.taskSettings
     private val engine = repository.engine
-    private val visionAudio = LiteRtMediaBackend(engine)
     private val speech = OfflineSpeechBackend(context)
     private val lock = Any()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -268,7 +266,7 @@ internal class TaskRouter(private val context: Context, private val repository: 
         var response = taskBundle("ERROR", work)
         try {
             phase(work, "WAITING_FOR_ENGINE")
-            val result = repository.clientExecution.withLock {
+            val result = repository.clientRequests.task(work.caller.pkg) {
                 val access = repository.taskAccessStatus(work.caller.pkg, request.type.access, request.type.intensive)
                 if (access != "READY") throw TaskFailure(access, "Grant this capability in Better Intelligence")
                 val configuration = settings[request.type]
@@ -348,34 +346,9 @@ internal class TaskRouter(private val context: Context, private val repository: 
 
     private suspend fun media(work: Work, config: CapabilitySettings, data: ByteArray): TaskResult {
         val request = work.request
-        val effective = config.copy(quality = request.quality ?: config.quality)
-        val models = repository.orderedTaskModels(request.type, work.caller.pkg, request.modelId, true, effective)
-        if (models.isEmpty()) throw TaskFailure("MODEL_REQUIRED", if (request.type == TaskType.IMAGE_UNDERSTANDING)
-            "Install a compatible vision model in Models, such as LFM 2.5 Vision or Gemma 4 LiteRT"
-        else "Install Gemma 4 E2B or E4B LiteRT for audio in Models")
-        val cap = settings.resourcePolicy.value.maxMemoryMb
-        var rejected: TaskFailure? = null
-        for (model in models.take(3)) {
-            val estimate = TaskModels.estimateMb(model, request.type)
-            if (cap > 0 && estimate > cap) continue
-            synchronized(lock) { work.selectedModel = model.id }
-            var streamed = false
-            try {
-                return repository.withTaskModel(model) { file ->
-                    visionAudio.run(model, file, request, effective, data, { phase(work, it) }) { delta ->
-                        streamed = true
-                        work.callback.onText(work.id, delta)
-                    }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: TaskFailure) { rejected = e }
-            catch (e: Exception) {
-                if (streamed) throw e
-                android.util.Log.w("BiTaskRouter", "Media model initialization failed: ${e.javaClass.simpleName}")
-                rejected = TaskFailure("INFERENCE_FAILED", "A compatible media model could not start. Try another installed model.")
-            }
-        }
-        throw rejected ?: TaskFailure("RESOURCE_LIMIT", "Models exceed the configured memory limit")
+        return repository.runMediaTask(work.caller.pkg, request, config.copy(quality = request.quality ?: config.quality),
+            data, { model -> synchronized(lock) { work.selectedModel = model.id } },
+            { phase(work, it) }, { work.callback.onText(work.id, it) })
     }
 
     private suspend fun embedding(work: Work, config: CapabilitySettings): TaskResult {
@@ -411,6 +384,7 @@ internal class TaskRouter(private val context: Context, private val repository: 
             work.status = value
             taskBundle(value, work)
         }
+        if (value != "WAITING_FOR_ENGINE") repository.clientRequests.phase(value)
         runCatching { work.callback.onProgress(event) }
     }
 

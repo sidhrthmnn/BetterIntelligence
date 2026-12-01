@@ -1,11 +1,14 @@
 package com.example
 
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.chat.ChatViewModel
 import com.example.data.AiCoreRepository
+import com.example.data.ChatMessageEntity
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
 import kotlinx.coroutines.runBlocking
@@ -15,23 +18,32 @@ import org.junit.Test
 import java.io.File
 
 /** Only the isolated validation app. No model downloads, deletion, app approvals
- * or changes to production chat data. Covers all seven navigation destinations. */
+ * or changes to production chat data. Covers the core navigation destinations. */
 class SimpleUiDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    @Test fun allScreensHaveReadableCardsAndWorkingDetailsInBothThemes(): Unit = runBlocking {
+    @Test fun coreScreensRenderInLightDarkAndAmoled(): Unit = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("simpleUi") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".validation"))
         val vm = ViewModelProvider(compose.activity)[AiCoreViewModel::class.java]
+        val chat = ViewModelProvider(compose.activity)[ChatViewModel::class.java]
         val repository = AiCoreRepository.getInstance(context)
-        compose.waitUntil(60_000) { vm.allModels.value.isNotEmpty() }
+        repository.awaitModelInitialization()
         repository.unloadModel()
         val previous = vm.appearance.value
-        val screens = listOf(AppTab.MODELS to "models_list", AppTab.CONNECT to "connect_list",
+        val previousConversation = chat.composer.value.conversationId
+        val example = repository.createConversation("AUTO")
+        repository.beginChatTurn(ChatMessageEntity(conversationId = example, role = "user",
+            content = "Can you summarise the benefits of using AI at work?"), replaceFrom = null)
+        repository.insertChatMessage(ChatMessageEntity(conversationId = example, role = "assistant", content =
+            "**Here’s a quick summary:**\n\n- **Save time** by automating repetitive work.\n- **Improve drafts** by exploring ideas.\n- **Support learning** with clear examples."))
+        val screens = listOf(AppTab.CHAT to "chat_screen", AppTab.MODELS to "models_list", AppTab.CONNECT to "connect_list",
             AppTab.SETTINGS to "settings_list", AppTab.APPEARANCE to "appearance_LIGHT",
             AppTab.PRIVACY to "privacy_list", AppTab.ADVANCED to "advanced_list", AppTab.OPTIMISE to "automatic_setup_list")
         try {
-            for (theme in listOf("LIGHT", "AMOLED")) {
+            compose.runOnUiThread { chat.open(example) }
+            compose.waitUntil(15_000) { chat.composer.value.conversationId == example }
+            for (theme in listOf("LIGHT", "DARK", "AMOLED")) {
                 compose.runOnUiThread { vm.setAppearance(theme) }
                 compose.waitUntil(15_000) { vm.appearance.value == theme }
                 for ((screen, tag) in screens) {
@@ -39,26 +51,20 @@ class SimpleUiDeviceTest {
                     compose.waitUntil(15_000) { vm.currentTab.value == screen }
                     compose.waitForIdle()
                     compose.onNodeWithTag(tag).assertIsDisplayed()
+                    if (screen == AppTab.CHAT) compose.onNodeWithTag("answer_actions").assertIsDisplayed()
                     capture("${theme.lowercase()}-${screen.name.lowercase()}.png")
-
                 }
             }
-        } finally { compose.runOnUiThread { vm.setAppearance(previous); vm.selectTab(AppTab.MODELS) } }
+        } finally {
+            compose.runOnUiThread { vm.setAppearance(previous); vm.selectTab(AppTab.MODELS); chat.open(previousConversation) }
+            compose.waitUntil(15_000) { chat.composer.value.conversationId != example }
+            repository.deleteConversation(example)
+        }
     }
     private fun capture(name: String) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        instrumentation.waitForIdleSync()
-        // Semantics can settle before the compositor presents the next frame.
-        // A system ANR/permission dialog must never become a marketing image.
-        Thread.sleep(400)
-        check(instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == instrumentation.targetContext.packageName) {
-            "A system window is covering the app; do not use this screenshot"
-        }
-        val image = instrumentation.uiAutomation.takeScreenshot()
-        val directory = File(instrumentation.targetContext.filesDir, "simple-ui").apply { mkdirs() }
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.filesDir, "simple-ui").apply { mkdirs() }
         File(directory, name).outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        image.recycle()
     }
 }

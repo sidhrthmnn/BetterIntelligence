@@ -1,8 +1,8 @@
 # Better Intelligence
 
-Better Intelligence is the local AI model hub for Android. **Models** separates Installed, Downloads and Library. Use **AI assignments** to set a primary and fallback for each task. In **Apps**, approve individual clients and choose exactly which capabilities each can use. **Settings** controls downloads, hardware and memory. Client apps provide the chat and research experience.
+Better Intelligence is a local-first Android assistant and a shared inference engine for other apps. It opens in chat and can research current public information after you enable web search. The drawer provides conversation history, Models, Connected apps and Settings.
 
-The built-in chat, conversation history, web research, chat-memory controls and request simulator have been removed. BI no longer creates or resumes chat sessions at launch or initializes a web research coordinator. Existing private database tables are retained for non-destructive upgrades and compatibility; removal of a screen does not erase user data. No automatic transfer of old conversations to another app is performed.
+**Models** separates installed models and downloads. Choose automatic assignment or configure a primary and fallback for individual tasks. In **Connected apps**, grant capability access separately for every client. BI and connected apps share model ownership. See the [assistant architecture and Neuron migration guide](docs/ASSISTANT_ARCHITECTURE.md).
 
 **Version 3.0** adds a task API for text generation and proofreading, Gemma image and short-audio understanding, transcription, offline Android speech synthesis, and BGE text embeddings. It retains the existing Binder/AIDL transaction IDs and ContentResolver methods. Inference runs locally. Discovery and approved downloads use the internet. See the [task API and sample](docs/3.0/TASK_API.md) and [runtime and compatibility notes](docs/3.0/ARCHITECTURE.md).
 

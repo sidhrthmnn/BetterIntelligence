@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,23 +81,40 @@ object ChatMarkdown {
       }
     }
     fun inline(text: String): AnnotatedString = buildAnnotatedString {
-        val pattern = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`")
+        val pattern = Regex("\\*\\*(.+?)\\*\\*|`([^`]+)`|(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)")
         var start = 0
         pattern.findAll(text).forEach { match ->
-            append(text.substring(start, match.range.first))
-            withStyle(if (match.groupValues[1].isNotEmpty()) SpanStyle(fontWeight = FontWeight.SemiBold) else SpanStyle(fontFamily = FontFamily.Monospace)) {
-                append(match.groupValues[1].ifEmpty { match.groupValues[2] })
+            append(math(text.substring(start, match.range.first)))
+            val style = when {
+                match.groupValues[1].isNotEmpty() -> SpanStyle(fontWeight = FontWeight.SemiBold)
+                match.groupValues[2].isNotEmpty() -> SpanStyle(fontFamily = FontFamily.Monospace)
+                else -> SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            }
+            withStyle(style) {
+                append(match.groupValues[2].ifEmpty { math(match.groupValues[1].ifEmpty { match.groupValues[3] }) })
             }
             start = match.range.last + 1
         }
-        append(text.substring(start))
+        append(math(text.substring(start)))
+    }
+
+    private fun math(text: String): String = Regex("\\\\\\(([^\\n]{1,220}?)\\\\\\)|\\\\\\[([^\\n]{1,220}?)\\\\\\]").replace(text) { match ->
+        var value = match.groupValues[1].ifEmpty { match.groupValues[2] }
+        for ((name, glyph) in mapOf("times" to "×", "div" to "÷", "pm" to "±", "leq" to "≤", "geq" to "≥",
+            "neq" to "≠", "pi" to "π", "theta" to "θ", "infty" to "∞", "sum" to "∑", "sqrt" to "√")) {
+            value = value.replace(Regex("\\\\${name}(?![A-Za-z])"), glyph)
+        }
+        Regex("\\\\frac\\{([^{}]+)}\\{([^{}]+)}").replace(value) { "(${it.groupValues[1]})/(${it.groupValues[2]})" }
     }
 }
 
 @Composable
-fun MarkdownText(text: String, sourceIds: Set<Int> = emptySet(), collapseSoftLines: Boolean = true, onCitation: (Int) -> Unit = {}) {
+fun MarkdownText(text: String, sourceIds: Set<Int> = emptySet(), collapseSoftLines: Boolean = true,
+    textColor: Color = MaterialTheme.colorScheme.onSurface, accentColor: Color = MaterialTheme.colorScheme.primary,
+    bulletColor: Color = textColor, onCitation: (Int) -> Unit = {}) {
     val blocks = remember(text, collapseSoftLines) { ChatMarkdown.parse(text, collapseSoftLines) }
-    val linkColor = MaterialTheme.colorScheme.primary
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val linkColor = accentColor
     @Composable fun prose(value: String, level: Int = 0) {
         val base = remember(value, sourceIds) { ChatMarkdown.citations(value, sourceIds) }
         val annotated = remember(base, sourceIds, linkColor) { buildAnnotatedString {
@@ -105,10 +124,10 @@ fun MarkdownText(text: String, sourceIds: Set<Int> = emptySet(), collapseSoftLin
             }
         } }
         ClickableText(annotated, modifier = Modifier.fillMaxWidth(),
-            style = (when (level) { 0 -> MaterialTheme.typography.bodyLarge; 1 -> MaterialTheme.typography.titleLarge; 2 -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.titleSmall }).copy(color = MaterialTheme.colorScheme.onSurface),
+            style = (when (level) { 0 -> MaterialTheme.typography.bodyLarge; 1 -> MaterialTheme.typography.titleLarge; 2 -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.titleSmall }).copy(color = textColor),
             onClick = { offset -> annotated.getStringAnnotations("source", offset, offset).firstOrNull()?.item?.toIntOrNull()?.let(onCitation) })
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         blocks.forEach { block -> when (block) {
             is MarkdownBlock.Heading -> prose(block.text, block.level)
             is MarkdownBlock.Paragraph -> prose(block.text)
@@ -116,10 +135,18 @@ fun MarkdownText(text: String, sourceIds: Set<Int> = emptySet(), collapseSoftLin
                 Text("│", color = MaterialTheme.colorScheme.outline); Spacer(Modifier.width(12.dp)); Box(Modifier.weight(1f)) { prose(block.text) }
             }
             is MarkdownBlock.ListEntry -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(block.marker, style = MaterialTheme.typography.bodyLarge); Box(Modifier.weight(1f)) { prose(block.text) }
+                Text(block.marker, color = bulletColor, style = MaterialTheme.typography.bodyLarge)
+                Box(Modifier.weight(1f)) { prose(block.text) }
             }
-            is MarkdownBlock.Code -> Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).horizontalScroll(rememberScrollState()).padding(16.dp)) {
-                Text(block.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+            is MarkdownBlock.Code -> Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.medium) {
+                Column {
+                    TextButton(onClick = { context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Code", block.text)) },
+                        modifier = Modifier.align(Alignment.End)) { Text("Copy code") }
+                    Text(block.text, Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                }
             }
             is MarkdownBlock.Table -> Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 block.rows.forEachIndexed { index, row ->

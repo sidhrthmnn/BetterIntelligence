@@ -38,6 +38,10 @@ object PublicWebDns : Dns {
 data class WebDocument(val url: String, val text: String, val contentType: String, val robotsTag: String = "")
 fun interface WebFetcher {
     suspend fun fetch(url: String): WebDocument
+    suspend fun fetchApi(url: String, headers: Map<String, String> = emptyMap()): WebDocument {
+        require(headers.isEmpty())
+        return fetch(url)
+    }
     suspend fun postJson(url: String, json: String, permitted: suspend (String) -> Boolean): WebDocument {
         check(permitted(url)) { "Search permission is off" }
         return fetch(url)
@@ -59,7 +63,10 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
     private val alternativeProviders: List<ConfiguredDiscovery> = emptyList(),
     private val clock: java.time.Clock = java.time.Clock.systemDefaultZone(),
     private val localRanking: ((String, List<EvidenceSource>) -> Map<String, Double>)? = null,
-    val maxSearchAttempts: Int = 3) : SearchProvider {
+    val maxSearchAttempts: Int = 3,
+    private val configuredProviders: suspend (WebFetcher) -> List<ConfiguredDiscovery> = { emptyList() },
+    private val configuredFallback: suspend (WebFetcher) -> List<ConfiguredDiscovery> = { emptyList() },
+    private val confirmAcrossProviders: Boolean = false) : SearchProvider {
     private val robots = ResearchRobots(fetcher)
     private val discoveryCircuits = mutableMapOf<String, DiscoveryCircuit>()
     private val biIndex = BiDiscovery(fetcher, robots, discoveryAllowed, timeouts)
@@ -91,8 +98,16 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         val query = ResearchQuery(question, java.time.LocalDate.now(clock))
         val possibleSpellings = linkedSetOf<String>()
         val rawDiscovered = java.util.Collections.synchronizedList(mutableListOf<ResearchCandidate>())
-        val discovery = DiscoveryChain(listOf(ConfiguredDiscovery("Exa", discoveryOverride ?: ExaDiscovery(transport, discoveryAllowed, timeouts))) +
-            alternativeProviders, timeouts, discoveryCircuits, discoveryAllowed)
+        val apiTransport = object : WebFetcher by transport {
+            override suspend fun fetchApi(url: String, headers: Map<String, String>): WebDocument {
+                if (!discoveryAllowed()) throw PublisherPermissionException()
+                return transport.fetchApi(url, headers)
+            }
+        }
+        val configured = configuredProviders(apiTransport) +
+            listOf(ConfiguredDiscovery("Exa", discoveryOverride ?: ExaDiscovery(transport, discoveryAllowed, timeouts))) +
+            alternativeProviders + configuredFallback(apiTransport)
+        val discovery = DiscoveryChain(configured, timeouts, discoveryCircuits, discoveryAllowed, confirmAcrossProviders)
         var providerFailure: ResearchFailure? = null
         var discoveredCount = 0
         var retryCount = 0
@@ -111,14 +126,15 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         fun eligible(candidates: List<ResearchCandidate>, activeQuery: ResearchQuery = query, activeQuestion: String = question) =
             candidates.filter { WeatherPageEvidence.requestedDay(it.title, activeQuestion) && !SourceBrief.predictionMarket(it.title, it.url, activeQuestion) && !ExactIdentity.urlConflicts(activeQuestion, it.url) && activeQuery.candidateRelevant("${it.title} ${it.url}", it.routingHint) && !activeQuery.isPrediction(it.title) &&
                 (!FactualResearch.speculativeCasting(activeQuestion, it.title) || Regex("(?i)screen[- ]?tests?|auditions?|shortlist|not (?:yet )?(?:confirmed|announced)").containsMatchIn(it.title)) }
-        suspend fun discover(search: String, broad: Boolean, activeQuery: ResearchQuery = query, activeQuestion: String = question): List<ResearchCandidate>? {
-            val normalizedSearch = search.trim().lowercase()
+        suspend fun discover(search: String, broad: Boolean, activeQuery: ResearchQuery = query, activeQuestion: String = question,
+            alternativeFirst: Boolean = false): List<ResearchCandidate>? {
+            val normalizedSearch = "${search.trim().lowercase()}|$alternativeFirst"
             if (!executedSearches.add(normalizedSearch)) return emptyList()
             if (!discoveryAllowed()) { discoveryFailed = true; providerFailure = ResearchFailure.PROVIDER_ACCESS_DENIED; return null }
             if (rounds++ >= maxSearchAttempts) return emptyList()
             if (!deadline.permits()) { discoveryTimedOut = true; providerFailure = ResearchFailure.PROVIDER_TIMEOUT; return null }
             val result = withTimeoutOrNull(remaining().coerceAtLeast(1)) {
-                try { discovery.discover(ResearchQuery(activeQuestion, java.time.LocalDate.now(clock), searchOverride = search), broad) }
+                try { discovery.discover(ResearchQuery(activeQuestion, java.time.LocalDate.now(clock), searchOverride = search), broad, alternativeFirst) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { DiscoveryResult(emptyList(), DiscoveryState.UNAVAILABLE) }
             } ?: DiscoveryResult(emptyList(), DiscoveryState.TIMEOUT)
@@ -275,6 +291,14 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         }
         }
         readCandidates(links)
+        if (explicit.isEmpty() && links.isNotEmpty() && sources.isEmpty() && deadline.permits(1000) && configured.size > 1) {
+            val retry = plan.searches.getOrNull(1) ?: plan.searches.firstOrNull()
+            if (retry != null) {
+                recoveryAttempts++
+                progress(ResearchStage.SEARCHING)
+                readCandidates(discover(retry, false, alternativeFirst = true).orEmpty())
+            }
+        }
         // Expand only after actual passages fail to cover the requested facets.
         if (explicit.isEmpty() && !enough() && !blocked && providerFailure != ResearchFailure.NETWORK_UNAVAILABLE) {
             for (search in plan.searches.drop(1)) {
@@ -306,7 +330,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             val fallbackQuery = ResearchQuery(fallbackQuestion, java.time.LocalDate.now(clock))
             val fromExisting = eligible(rawDiscovered.toList(), fallbackQuery, fallbackQuestion)
             val fallbackCandidates = fromExisting.ifEmpty {
-                if (rounds < 3 && discoveryAllowed()) discover(fallbackQuery.searchText, false, fallbackQuery, fallbackQuestion).orEmpty()
+                if (rounds < maxSearchAttempts && discoveryAllowed()) discover(fallbackQuery.searchText, false, fallbackQuery, fallbackQuestion).orEmpty()
                 else emptyList()
             }
             if (fallbackCandidates.isNotEmpty()) {

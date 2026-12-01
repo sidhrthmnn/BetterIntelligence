@@ -9,10 +9,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -41,9 +44,9 @@ fun BiAvatar(answering: Boolean, modifier: Modifier = Modifier) {
     val eyeOpen = remember { Animatable(1f) }
     val gaze by animateFloatAsState(if (answering) 1f else 0f,
         animationSpec = tween(if (motionAllowed) 260 else 0), label = "avatar_gaze")
-    LaunchedEffect(lifecycle, motionAllowed) {
+    LaunchedEffect(lifecycle, motionAllowed, answering) {
         eyeOpen.snapTo(1f)
-        if (motionAllowed && lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (answering && motionAllowed && lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
             while (true) {
                 delay(4200)
                 eyeOpen.animateTo(.08f, tween(90))
@@ -51,12 +54,12 @@ fun BiAvatar(answering: Boolean, modifier: Modifier = Modifier) {
             }
         }
     }
-    Box(modifier.size(52.dp).testTag("bi_chat_avatar").semantics {
+    Box(modifier.size(52.dp).clip(RoundedCornerShape(percent = 23)).testTag("bi_chat_avatar").semantics {
         contentDescription = "Better Intelligence"
         stateDescription = if (answering) "Looking down while answering" else "Ready"
     }) {
-        Image(painterResource(if (MaterialTheme.colorScheme.background.luminance() > .5f) R.drawable.bi_avatar_light else R.drawable.bi_avatar_base), contentDescription = null, modifier = Modifier.fillMaxSize())
-        Canvas(Modifier.fillMaxSize()) {
+        Image(painterResource(if (MaterialTheme.colorScheme.background.luminance() > .5f) R.drawable.bi_avatar_light else R.drawable.bi_avatar_base), contentDescription = null, modifier = Modifier.fillMaxSize().scale(1.18f))
+        Canvas(Modifier.fillMaxSize().scale(1.18f)) {
             val height = size.height * .060f * eyeOpen.value
             val y = size.height * (.449f + .025f * gaze) + size.height * .030f * (1 - eyeOpen.value)
             for (x in listOf(.428f, .548f)) {

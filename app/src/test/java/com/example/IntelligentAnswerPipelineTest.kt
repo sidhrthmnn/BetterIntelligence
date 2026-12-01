@@ -402,10 +402,10 @@ class IntelligentAnswerPipelineTest {
 
         // Upgrade from the real v7 schema through all supported migrations.
         val upgraded = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
+            .addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12)
             .build()
         try {
-            assertEquals(11, upgraded.openHelper.writableDatabase.version)
+            assertEquals(12, upgraded.openHelper.writableDatabase.version)
             val policy = upgraded.clientPolicyDao().getPolicyForPackage("com.test.app")
             assertNotNull(policy)
             assertTrue(policy!!.isWhitelisted)

@@ -10,6 +10,14 @@ import android.os.Process
  * already-installed client still declares it. Identity always comes from Binder
  * and PackageManager; inference/memory access still requires BI's scoped policy. */
 object LocalAiCaller {
+    internal fun signer(context: Context, pkg: String): String? = runCatching {
+        context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            .signingInfo?.apkContentsSigners?.map { certificate ->
+                java.security.MessageDigest.getInstance("SHA-256").digest(certificate.toByteArray())
+                    .joinToString("") { "%02x".format(it.toInt() and 255) }
+            }?.sorted()?.takeIf { it.isNotEmpty() }?.joinToString(":")
+    }.getOrNull()
+
     fun packageForUid(context: Context, uid: Int = Binder.getCallingUid()): String {
         if (uid == Process.myUid()) return context.packageName
         val manager = context.packageManager

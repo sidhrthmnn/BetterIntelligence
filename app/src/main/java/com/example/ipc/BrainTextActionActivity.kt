@@ -88,9 +88,14 @@ private fun PolishSheet(text: String, canReplace: Boolean, onReplace: (String) -
                     output = ""
                     try {
                         output = withContext(Dispatchers.Default) {
-                            val params = PolishText.parameters(repository.engine.activeContextLength, text)
-                            repository.engine.generateSync(PolishText.prompt(text), params)
+                            repository.clientRequests.task(context.packageName) {
+                                val selected = repository.prepareClientInference(context.packageName)
+                                val params = PolishText.parameters(selected.effectiveContext, text)
+                                repository.engine.generateSync(PolishText.prompt(text), params)
+                            }
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         error = "Could not polish this passage. Try a shorter passage or another model."
                     } finally { busy = false }

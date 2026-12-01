@@ -30,5 +30,7 @@ class PolishTextTest {
         val small = PolishText.parameters(1280)
         assertEquals(1280, small.contextSize)
         assertEquals(640, small.maxTokens)
+        assertEquals(48, PolishText.parameters(2048, "i has 2 apples.").maxTokens)
+        assertEquals(1024, PolishText.parameters(2048, "A ".repeat(2_000)).maxTokens)
     }
 }

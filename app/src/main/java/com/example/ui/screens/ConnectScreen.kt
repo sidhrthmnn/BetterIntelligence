@@ -35,61 +35,68 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
     val policies by viewModel.clientPolicies.collectAsState()
     val telemetry by viewModel.telemetry.collectAsState()
     val active by viewModel.activeModel.collectAsState()
-    val loadingModelId by viewModel.loadingModelId.collectAsState()
-    val preparing = !telemetry.isModelLoaded && (active != null || loadingModelId != null)
-    var developer by rememberSaveable { mutableStateOf(false) }
-
-    LazyColumn(Modifier.fillMaxSize().testTag("connect_list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Text("Your local AI, in the apps you allow.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        item {
-            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (telemetry.isModelLoaded) "Local AI is ready" else if (preparing) "Preparing local AI" else "Set up a model first", style = MaterialTheme.typography.titleMedium)
-                    Text(if (telemetry.isModelLoaded) active?.name?.substringBefore(" · ") ?: "Local model" else if (preparing) "Your selected model is loading. Connected apps can retry when it is ready." else "Download and select a model to enable AI for your apps.")
-                    if (!telemetry.isModelLoaded && !preparing) Button(onClick = { viewModel.selectTab(AppTab.MODELS) }) { Text("Choose a model") }
-                }
-            }
-        }
-        item { DetailDisclosure("Connect an app", "Set up local AI in TypeRight or another supported app") {
-            Text("1. Select Better Intelligence in the app’s AI settings.\n2. Request a polish or AI action.\n3. Allow the app here, then retry.", style = MaterialTheme.typography.bodyMedium)
-            Text("The other app must support this connection. Installing BI does not change its AI provider.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Reinstalled BI? Retry the connection in the other app, then allow it here again. You do not need to reinstall the other app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } }
-        item { Text("App access", style = MaterialTheme.typography.titleMedium) }
-        if (policies.isEmpty()) item {
-            OutlinedCard(Modifier.fillMaxWidth().testTag("no_connected_apps")) {
-                Column(Modifier.padding(20.dp)) {
-                    Text("No apps have requested access yet", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Select Better Intelligence in a supported app. Its request will appear here for approval.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        items(policies.sortedBy { it.isWhitelisted }, key = { it.packageName }) { policy ->
-            AppAccessCard(policy, viewModel)
-        }
-        item {
-            Text("Requests stay local. Memory sharing needs separate permission.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { developer = !developer }) { Text(if (developer) "Hide developer details" else "For app developers") }
-            if (developer) {
-                Text("Use ContentResolver.call() with authority com.aistudio.betterintelligence.mobile.provider and methods status or polish. Declare the local AI permission and package visibility. Run calls off the main thread. See the integration guide in the repository.",
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
+    val loading by viewModel.modelLoadCount.collectAsState()
+    val preparation by viewModel.preparation.collectAsState()
+    val work by viewModel.clientWork.collectAsState()
+    val activity by viewModel.taskActivity.collectAsState(initial = emptyList())
+    val models by viewModel.allModels.collectAsState()
+    val installed = remember(models) { models.filter { it.isInstalled } }
+    val preparing = loading > 0 || preparation.preparing || work?.phase in setOf("LOADING", "LOADING_MODEL")
+    val status = when {
+        preparing -> "Loading local AI"
+        work != null || telemetry.isRunning -> "Working on a request"
+        telemetry.isModelLoaded -> "Ready"
+        preparation.phase == "LOW_MEMORY" -> "More free memory needed"
+        active != null -> "Ready to load when needed"
+        else -> "Choose a model"
     }
+    val pending = policies.filter { !it.isWhitelisted && !it.isBlocked }
+    val connected = policies.filter { it.isWhitelisted && !it.isBlocked }
+    val blocked = policies.filter { it.isBlocked }
+
+    LazyColumn(Modifier.fillMaxSize().testTag("connect_list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = MaterialTheme.shapes.large) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(status, style = MaterialTheme.typography.titleMedium)
+                    active?.name?.substringBefore(" · ")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (active == null && !preparing && work == null && !telemetry.isModelLoaded)
+                        TextButton(onClick = { viewModel.selectTab(AppTab.MODELS) }) { Text("Open Models") }
+                }
+            }
+        }
+        if (pending.isNotEmpty()) item { ConnectionHeading("Requests") }
+        items(pending, key = { it.packageName }) { AppAccessCard(it, viewModel, installed, false, null) }
+        if (connected.isNotEmpty()) item { ConnectionHeading("Allowed") }
+        items(connected, key = { it.packageName }) { policy ->
+            val last = activity.firstOrNull { it.callingPackage == policy.packageName }
+            AppAccessCard(policy, viewModel, installed, work?.packageName == policy.packageName, last?.status)
+        }
+        if (blocked.isNotEmpty()) item { ConnectionHeading("Blocked") }
+        items(blocked, key = { it.packageName }) { AppAccessCard(it, viewModel, installed, false, null) }
+        if (policies.isEmpty()) item {
+            Text("No connection requests", Modifier.testTag("no_connected_apps"), style = MaterialTheme.typography.titleMedium)
+            Text("Choose Better Intelligence in a compatible app and request an AI action.", style = MaterialTheme.typography.bodyMedium)
+        }
+        item { DetailDisclosure("Connection help") {
+            Text("Open the other app, select Better Intelligence, then run an AI action. Review its request here.")
+            Text("After reinstalling Better Intelligence, repeat these steps to grant access again.")
+        } }
+    }
+
 }
 
 @Composable
-private fun AppAccessCard(policy: ClientAppPolicyEntity, viewModel: AiCoreViewModel) {
+private fun ConnectionHeading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun AppAccessCard(policy: ClientAppPolicyEntity, viewModel: AiCoreViewModel,
+    installedModels: List<com.example.data.ModelEntity>, running: Boolean, lastStatus: String?) {
     var expanded by rememberSaveable(policy.packageName) { mutableStateOf(false) }
     var approving by rememberSaveable(policy.packageName) { mutableStateOf(false) }
-    val activity by viewModel.taskActivity.collectAsState(initial = emptyList())
-    val last = activity.firstOrNull { it.callingPackage == policy.packageName }
-    val allModels by viewModel.allModels.collectAsState()
-    val installedModels = remember(allModels) { allModels.filter { it.isInstalled } }
     val textModels = installedModels.filter { TaskType.TEXT_GENERATION in TaskModels.capabilities(it) }
     val connected = policy.isWhitelisted && !policy.isBlocked
     val taskPermissions = listOf(TaskAccess.TEXT, TaskAccess.VISION, TaskAccess.AUDIO, TaskAccess.VOICE, TaskAccess.INTENSIVE, TaskAccess.DOWNLOAD)
@@ -114,25 +121,30 @@ private fun AppAccessCard(policy: ClientAppPolicyEntity, viewModel: AiCoreViewMo
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(policy.appName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (policy.isBlocked) "Denied" else if (policy.isWhitelisted) "Allowed · On-device AI" else "Needs approval",
-                        style = MaterialTheme.typography.labelMedium)
+                    Text(when {
+                        policy.isBlocked -> "Blocked"
+                        running -> "Using local AI"
+                        connected -> "Connected"
+                        else -> "Awaiting approval"
+                    }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = connected,
-                    onCheckedChange = { if (it) approving = true else { viewModel.setClientConnection(policy.packageName, false); expanded = false } },
-                    enabled = !policy.isBlocked,
-                    modifier = Modifier.testTag("allow_app_${policy.packageName}"))
+                TextButton(onClick = {
+                    if (connected || policy.isBlocked) expanded = !expanded else approving = true
+                }, modifier = Modifier.testTag(if (connected) "manage_app_${policy.packageName}" else "allow_app_${policy.packageName}")) {
+                    Text(if (expanded) "Done" else if (connected || policy.isBlocked) "Manage" else "Review")
+                }
             }
-            if (policy.totalRequests > 0) Text("Last used ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(policy.lastAccessTimestamp))}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (connected) {
-                val skills = TaskModels.implemented.map { it.access }.distinct().filter { access ->
+                val model = textModels.find { it.id == policy.primaryModelId }?.name?.substringBefore(" · ")
+                val scopes = taskPermissions.filter { access ->
                     if (access == TaskAccess.TEXT) policy.allowInference else policy.taskScopes and access.bit != 0
-                }.map { permissionLabel(it) }
-                Text(if (skills.isEmpty()) "Choose what this app can use" else skills.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                last?.let { Text("Last task: ${it.requestType.lowercase().replace('_', ' ')} · ${it.status.lowercase().replace('_', ' ')}",
-                    style = MaterialTheme.typography.bodySmall) }
+                }.filterNot { it in setOf(TaskAccess.INTENSIVE, TaskAccess.DOWNLOAD) }.map(::permissionLabel)
+                if (scopes.isNotEmpty()) Text(scopes.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                if (policy.allowInference) Text(model ?: "Automatic model", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (lastStatus != null && expanded) Text("Last request · ${lastStatus.lowercase().replace('_', ' ')}",
+                    style = MaterialTheme.typography.bodySmall)
             }
-            if (connected || policy.isBlocked) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide permissions" else "Permissions and limits") }
             if (expanded && (connected || policy.isBlocked)) {
                 Text(policy.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (connected) {
@@ -167,9 +179,9 @@ private fun AppAccessCard(policy: ClientAppPolicyEntity, viewModel: AiCoreViewMo
                     valueRange = 1f..120f, steps = 118)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (connected) TextButton(onClick = { viewModel.revokeClientPermissions(policy) },
+                    if (connected) TextButton(onClick = { viewModel.setClientConnection(policy.packageName, false); expanded = false },
                         modifier = Modifier.testTag("revoke_permissions_${policy.packageName}")) {
-                        Text("Revoke permissions", color = MaterialTheme.colorScheme.error)
+                        Text("Disconnect", color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = { viewModel.toggleClientBlocked(policy.packageName, !policy.isBlocked) }) {
                         Text(if (policy.isBlocked) "Unblock app" else "Block app")

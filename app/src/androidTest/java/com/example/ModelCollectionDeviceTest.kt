@@ -22,6 +22,7 @@ class ModelCollectionDeviceTest {
         val repository = AiCoreRepository.getInstance(context)
         repository.awaitModelInitialization()
         val models = repository.allModels.first()
+        compose.runOnUiThread { androidx.lifecycle.ViewModelProvider(compose.activity)[com.example.ui.AiCoreViewModel::class.java].selectTab(com.example.ui.AppTab.MODELS) }
         val installed = models.filter { it.isInstalled }
         assertTrue(installed.size >= 2)
         val one = installed.first()
@@ -34,6 +35,7 @@ class ModelCollectionDeviceTest {
         compose.onNodeWithTag("model_source_downloads").performClick().assertIsSelected()
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("model_card_${available.id}"))
         compose.onNodeWithTag("model_card_${available.id}").assertIsDisplayed()
+        compose.onNodeWithTag("nav_open").performClick()
         compose.onNodeWithTag("nav_SETTINGS").performClick()
         compose.onNodeWithTag("setting_Optimise your AI").assertDoesNotExist()
         compose.onNodeWithTag("setting_Models").assertDoesNotExist()
@@ -43,6 +45,7 @@ class ModelCollectionDeviceTest {
         val pkg = "com.example.betterclient.selectionfixture"
         repository.registerClient(pkg)
         try {
+            compose.onNodeWithTag("nav_open").performClick()
             compose.onNodeWithTag("nav_CONNECT").performClick()
             compose.onNodeWithTag("connect_list").performScrollToNode(hasTestTag("allow_app_$pkg"))
             compose.onNodeWithTag("allow_app_$pkg").performClick()
@@ -51,7 +54,7 @@ class ModelCollectionDeviceTest {
             compose.onNodeWithTag("grant_VISION").assertIsOff()
             compose.onNodeWithTag("grant_TEXT").performClick()
             compose.onNodeWithTag("approve_connection").assertIsEnabled().performClick()
-            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("allow_app_$pkg") and isOn()).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("manage_app_$pkg")).fetchSemanticsNodes().isNotEmpty() }
             assertEquals("READY", repository.taskAccessStatus(pkg, TaskAccess.TEXT))
             assertEquals("DENIED", repository.taskAccessStatus(pkg, TaskAccess.VISION, intensive = true))
             assertEquals("DENIED", repository.taskAccessStatus(pkg, TaskAccess.DOWNLOAD))

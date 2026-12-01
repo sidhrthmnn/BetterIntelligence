@@ -16,6 +16,8 @@ import com.example.engine.ModelDownloadManager
 import com.example.engine.ModelRecommendation
 import com.example.engine.QuantizationType
 import com.example.engine.SupportedEngine
+import com.example.ipc.ClientRequestFailure
+import com.example.ipc.ClientRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,9 +80,22 @@ class AiCoreRepository(
     private val chatDao = database.chatDao()
     private val conversationDao = database.conversationDao()
     val conversations = conversationDao.all()
+    fun searchConversations(query: String) = conversationDao.search(query)
     fun messages(conversationId: Long) = chatDao.messages(conversationId)
     suspend fun conversation(id: Long) = conversationDao.get(id)
-    suspend fun createConversation() = conversationDao.insert(ConversationEntity())
+    suspend fun createConversation(mode: String = "OFF") = conversationDao.insert(ConversationEntity(groundingMode = mode))
+    suspend fun saveConversation(id: Long, saved: Boolean) = conversationDao.save(id, saved)
+    internal suspend fun importConversations(items: List<Pair<ConversationEntity, List<ChatMessageEntity>>>): Int =
+        database.withTransaction {
+            var added = 0
+            for ((conversation, messages) in items) {
+                if (conversationDao.importedId(checkNotNull(conversation.importedKey)) != null) continue
+                val id = conversationDao.insert(conversation)
+                messages.forEach { chatDao.insertMessage(it.copy(conversationId = id)) }
+                added++
+            }
+            added
+        }
     suspend fun saveDraft(id: Long, draft: String) = conversationDao.saveDraft(id, draft)
     suspend fun saveGroundingMode(id: Long, mode: String) = conversationDao.saveGroundingMode(id, mode)
     suspend fun deleteConversation(id: Long) = database.withTransaction {
@@ -124,6 +139,7 @@ class AiCoreRepository(
     val clientPolicies: Flow<List<ClientAppPolicyEntity>> = clientPolicyDao.getAllPolicies()
     val chatMessages: Flow<List<ChatMessageEntity>> = chatDao.getAllMessages()
     val allMemories: Flow<List<MemorySnippetEntity>> = memoryDao.getAllMemories()
+    internal val memoryGrants = memoryDao.grants()
     val activeMemories: Flow<List<MemorySnippetEntity>> = memoryDao.getActiveMemories()
     val allPerformanceLogs: Flow<List<HardwarePerformanceLogEntity>> = performanceLogDao.getAllLogs()
 
@@ -147,37 +163,43 @@ class AiCoreRepository(
 
     private val repositoryScope = CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
     internal val taskSettings = TaskSettings(appContext)
-    // Shared with both legacy transports so a model cannot change between
-    // resolving a client request and starting inference.
-    internal val clientExecution = Mutex()
-    internal suspend fun <T> runLegacyClient(block: suspend () -> T): T {
-        check(clientExecution.tryLock()) { "AI Core is busy; retry after the current request" }
-        try { return block() } finally { clientExecution.unlock() }
-    }
+    internal val clientRequests = ClientRequests()
+    internal suspend fun <T> runLegacyClient(pkg: String, scope: String = "INFERENCE", block: suspend () -> T): T =
+        clientRequests.legacy(pkg) {
+            awaitModelInitialization()
+            // A user can revoke access while a request is waiting. Rate limits
+            // are counted at submission, not again when the request runs.
+            val (allowed, reason) = clientAuthorization(pkg, scope)
+            if (!allowed) throw ClientRequestFailure("DENIED", reason)
+            block()
+        }
 
     private val modelLock = Mutex()
     private val resolutionLock = Mutex()
     private val verifiedFiles = com.example.engine.VerifiedModelFileCache(appContext)
     @Volatile private var explicitModelSelection = false
-    private val modelOperations = java.util.concurrent.atomic.AtomicInteger(1) // Startup/restore owns the first lease.
-    val isModelLoading: Boolean get() = modelOperations.get() > 0
+    private val modelOperations = MutableStateFlow(1) // Startup/restore owns the first lease.
+    internal val modelLoadingCount = modelOperations.asStateFlow()
+    val isModelLoading: Boolean get() = modelOperations.value > 0
     @Volatile var modelLoadingTarget: String = ""
         private set
 
     val clientPreparation = com.example.engine.ClientModelPreparation(repositoryScope,
-        generating = { engine.telemetry.value.isRunning }, loading = { isModelLoading }) { progress ->
-        val requested = preferencesRepository.generationPreferences.first().contextSize
-        val decision = resolveAndActivateForRam(requested, preferLoaded = true, onLoading = { model, role ->
-            progress(com.example.engine.ClientModelState("LOADING_MODEL", model.name, role.name))
-        })
-        if (decision.role == ModelTierRole.NONE) {
-            com.example.engine.ClientModelState(if (decision.model == null) "MODEL_REQUIRED" else
-                if (decision.failureCode in setOf("", "LOW_MEMORY", "MEMORY_PRESSURE")) "LOW_MEMORY" else "PREPARATION_FAILED",
-                error = decision.reason.ifBlank { "Download and select a model in Better Intelligence." })
-        } else {
-            check(engine.isReady() && modelDao.getActiveModel().first()?.id == decision.model?.id) { "Model preparation did not activate its target" }
-            com.example.engine.ClientModelState("READY", engine.activeModelName, decision.role.name, decision.effectiveContext)
-        }
+        generating = { clientRequests.isInUse || engine.telemetry.value.isRunning }, loading = { isModelLoading }) { progress ->
+        clientRequests.tryMaintenance {
+            val requested = preferencesRepository.generationPreferences.first().contextSize
+            val decision = resolveAndActivateForRam(requested, preferLoaded = true, onLoading = { model, role ->
+                progress(com.example.engine.ClientModelState("LOADING_MODEL", model.name, role.name))
+            })
+            if (decision.role == ModelTierRole.NONE) {
+                com.example.engine.ClientModelState(if (decision.model == null) "MODEL_REQUIRED" else
+                    if (decision.failureCode in setOf("", "LOW_MEMORY", "MEMORY_PRESSURE")) "LOW_MEMORY" else "PREPARATION_FAILED",
+                    error = decision.reason.ifBlank { "Download and select a model in Better Intelligence." })
+            } else {
+                check(engine.isReady() && modelDao.getActiveModel().first()?.id == decision.model?.id) { "Model preparation did not activate its target" }
+                com.example.engine.ClientModelState("READY", engine.activeModelName, decision.role.name, decision.effectiveContext)
+            }
+        } ?: com.example.engine.ClientModelState("OTHER_REQUEST")
     }
 
     /** Use the admitted context for the actual model, not the larger primary's
@@ -189,9 +211,10 @@ class AiCoreRepository(
     }
 
     private suspend fun <T> withModelLoading(target: String, block: suspend () -> T): T {
-        modelOperations.incrementAndGet()
+        modelOperations.update { it + 1 }
+        val previousTarget = modelLoadingTarget
         modelLoadingTarget = target
-        try { return block() } finally { modelLoadingTarget = ""; modelOperations.decrementAndGet() }
+        try { return block() } finally { modelLoadingTarget = previousTarget; modelOperations.update { it - 1 } }
     }
 
     init {
@@ -219,7 +242,7 @@ class AiCoreRepository(
                         if (!fallbackSuccess && !explicitModelSelection && !engine.isReady()) modelDao.clearActiveModel()
                     }
                 }
-            } finally { modelOperations.decrementAndGet(); initialized.complete(Unit) }
+            } finally { modelOperations.update { it - 1 }; initialized.complete(Unit) }
         }
         repositoryScope.launch {
             while (true) {
@@ -280,25 +303,29 @@ class AiCoreRepository(
 
     suspend fun unloadModel() = withContext(Dispatchers.IO) {
         automaticSetup.cancelPending()
-        resolutionLock.withLock {
-            explicitModelSelection = true
-            modelLock.withLock { engine.unloadActiveModel(); modelDao.clearActiveModel() }
-            clientPreparation.invalidate()
+        clientRequests.maintenance {
+            resolutionLock.withLock {
+                explicitModelSelection = true
+                modelLock.withLock { engine.unloadActiveModel(); modelDao.clearActiveModel() }
+                clientPreparation.invalidate()
+            }
         }
     }
 
     suspend fun switchActiveModel(model: ModelEntity) {
         automaticSetup.cancelPending()
-        resolutionLock.withLock {
-            explicitModelSelection = true
-            clientPreparation.invalidate()
-            val previous = modelDao.getActiveModel().first()
-            RustModelPolicy.reset(model)
-            try { activateModel(model); preferencesRepository.savePrimaryModelId(model.id); RustModelPolicy.outcome(model) }
-            catch (e: Exception) {
-                RustModelPolicy.outcome(model, e)
-                if (previous != null && !engine.telemetry.value.isRunning) runCatching { activateModel(previous) }
-                throw e
+        clientRequests.maintenance {
+            resolutionLock.withLock {
+                explicitModelSelection = true
+                clientPreparation.invalidate()
+                val previous = modelDao.getActiveModel().first()
+                RustModelPolicy.reset(model)
+                try { activateModel(model); preferencesRepository.savePrimaryModelId(model.id); RustModelPolicy.outcome(model) }
+                catch (e: Exception) {
+                    RustModelPolicy.outcome(model, e)
+                    if (previous != null && !engine.telemetry.value.isRunning) runCatching { activateModel(previous) }
+                    throw e
+                }
             }
         }
     }
@@ -317,7 +344,7 @@ class AiCoreRepository(
         clientPreparation.invalidate()
     }
     suspend fun evaluateSetupModels(models: List<ModelEntity>, force: Boolean, setupEpoch: Long? = null, progress: (String) -> Unit): List<com.example.engine.ModelQualityReport> =
-        resolutionLock.withLock {
+        clientRequests.maintenance { resolutionLock.withLock {
             check(!engine.telemetry.value.isRunning) { "Finish the current answer before benchmarking" }
             withModelLoading("Checking recommended models") {
                 clientPreparation.invalidate()
@@ -348,8 +375,8 @@ class AiCoreRepository(
                     restoreAfterSetup(previous)
                 }
             }
-        }
-    suspend fun activateMeasuredPair(primary: ModelEntity, secondary: ModelEntity?, setupEpoch: Long? = null) = resolutionLock.withLock {
+        } }
+    suspend fun activateMeasuredPair(primary: ModelEntity, secondary: ModelEntity?, setupEpoch: Long? = null) = clientRequests.maintenance { resolutionLock.withLock {
         checkSetupIntent(setupEpoch)
         check(!engine.telemetry.value.isRunning) { "Finish the current answer before changing models" }
         withModelLoading("Activating checked model") {
@@ -366,12 +393,12 @@ class AiCoreRepository(
                 throw e
             }
         }
-    }
+    } }
     suspend fun finishAutomaticSetup(): Boolean = automaticSetup.finish()
 
     /** First approved file can serve chat while the other selected file downloads.
      * Existing working or manually selected models always win. */
-    suspend fun provisionFirstSetupModel(model: ModelEntity) = resolutionLock.withLock {
+    suspend fun provisionFirstSetupModel(model: ModelEntity) = clientRequests.maintenance { resolutionLock.withLock {
         if (!automaticSetup.state.value.pending || explicitModelSelection || engine.isReady() || engine.telemetry.value.isRunning) return@withLock
         if (!ModelLibrary.fits(model, HardwareAnalyzer.analyze(appContext), ModelLibrary.configuredContext(model, 1024))) return@withLock
         withModelLoading("Checking first downloaded model") {
@@ -386,7 +413,7 @@ class AiCoreRepository(
                 if (e is CancellationException) throw e
             } finally { clientPreparation.invalidate() }
         }
-    }
+    } }
 
     suspend fun setSecondaryModel(model: ModelEntity?) {
         preferencesRepository.saveSecondaryModelId(model?.id)
@@ -468,6 +495,18 @@ class AiCoreRepository(
             overridePrimaryId = policy?.primaryModelId,
             overrideSecondaryId = policy?.fallbackModelId
         )
+    }
+
+    internal suspend fun prepareClientInference(pkg: String, requestedContext: Int? = null): ModelTierDecision {
+        val context = requestedContext ?: clientContextSize()
+        val decision = resolveAndActivateForClient(pkg, context, preferLoaded = true) { _, _ ->
+            clientRequests.phase("LOADING_MODEL")
+        }
+        if (decision.role == ModelTierRole.NONE) {
+            throw ClientRequestFailure(if (decision.model == null) "MODEL_REQUIRED" else "ERROR", decision.reason)
+        }
+        clientRequests.phase("PROCESSING")
+        return decision
     }
 
     internal suspend fun taskModels(type: TaskType, installedOnly: Boolean): List<ModelEntity> {
@@ -556,17 +595,16 @@ class AiCoreRepository(
     }
 
     internal fun idleTaskResources(unload: Boolean) {
-        if ((unload || engine.hardware.resources().lowMemory) && !clientExecution.isLocked && !engine.telemetry.value.isRunning) {
+        if ((unload || engine.hardware.resources().lowMemory) && !clientRequests.isInUse && !engine.telemetry.value.isRunning) {
             repositoryScope.launch {
-                if (!clientExecution.tryLock()) return@launch
-                try {
+                clientRequests.tryMaintenance {
                     modelLock.withLock {
                         if (engine.isReady() && !engine.telemetry.value.isRunning) {
                             runCatching { engine.unloadActiveModel() }
                             clientPreparation.invalidate()
                         }
                     }
-                } finally { clientExecution.unlock() }
+                }
             }
         }
     }
@@ -806,7 +844,7 @@ class AiCoreRepository(
     }
 
     suspend fun uninstallModel(model: ModelEntity) = withContext(Dispatchers.IO) {
-        modelLock.withLock {
+        clientRequests.maintenance { modelLock.withLock {
             // Re-read inside the same lock used for activation: the UI's model may be stale.
             val current = modelDao.getModelById(model.id) ?: return@withLock
             synchronized(activeDownloadJobs) {
@@ -848,7 +886,7 @@ class AiCoreRepository(
                 isChecksumVerified = false,
                 checksumVerificationStatus = "NOT_VERIFIED"
             ))
-        }
+        } }
         analyzeHardware(appContext)
     }
 
@@ -917,11 +955,29 @@ class AiCoreRepository(
 
     suspend fun registerClient(packageName: String) {
         if (packageName == appContext.packageName) return
+        val signer = com.example.ipc.LocalAiCaller.signer(appContext, packageName)
+        val existing = clientPolicyDao.getPolicyForPackage(packageName)
+        if (existing != null && (signer == null || existing.signerDigest == signer)) return
         val label = runCatching {
             appContext.packageManager.getApplicationLabel(
                 appContext.packageManager.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault(packageName)
-        clientPolicyDao.insertPendingPolicy(ClientAppPolicyEntity(packageName, label, allowInference = false, allowStructuredJson = false))
+        val pending = ClientAppPolicyEntity(packageName, label, allowInference = false,
+            allowStructuredJson = false, signerDigest = signer)
+        database.withTransaction {
+            val current = clientPolicyDao.getPolicyForPackage(packageName)
+            when {
+                current == null -> clientPolicyDao.insertPendingPolicy(pending)
+                signer == null || current.signerDigest == signer -> Unit
+                current.signerDigest == null -> clientPolicyDao.insertOrUpdatePolicy(current.copy(signerDigest = signer))
+                else -> {
+                    memoryDao.revokeAll(packageName)
+                    taskSettings.clearDownloadsFrom(packageName)
+                    rateLimitWindows.remove(packageName)
+                    clientPolicyDao.insertOrUpdatePolicy(pending.copy(isBlocked = current.isBlocked))
+                }
+            }
+        }
     }
 
     suspend fun clientAccessStatus(packageName: String): String {
@@ -940,11 +996,26 @@ class AiCoreRepository(
      * Strict Security Authorization and Rate Limiting Check
      */
     suspend fun checkSecurityAndRateLimit(packageName: String, scope: String = "INFERENCE"): Pair<Boolean, String> {
+        val authorization = clientAuthorization(packageName, scope)
+        if (!authorization.first || packageName == appContext.packageName) return authorization
+        val policy = clientPolicyDao.getPolicyForPackage(packageName) ?: return false to "Approve this app in Apps"
+        val now = android.os.SystemClock.elapsedRealtime()
+        val window = rateLimitWindows.getOrPut(packageName) { mutableListOf() }
+        synchronized(window) {
+            window.removeAll { now - it > 60_000 }
+            if (window.size >= policy.rateLimitPerMin) {
+                return false to "Rate limit exceeded for [$packageName] (${policy.rateLimitPerMin} req/min). Try again later."
+            }
+            window.add(now)
+        }
+        return authorization
+    }
+
+    private suspend fun clientAuthorization(packageName: String, scope: String): Pair<Boolean, String> {
         if (packageName == appContext.packageName) return true to "OK"
         registerClient(packageName)
         val policy = clientPolicyDao.getPolicyForPackage(packageName)
-        if (policy == null) return Pair(false, "Approve this app in Better Intelligence > Connect first")
-        if (policy != null) {
+            ?: return false to "Approve this app in Better Intelligence > Apps first"
             if (policy.isBlocked) {
                 return Pair(false, "Package [$packageName] is explicitly blocked by Better Intelligence security policy.")
             }
@@ -962,26 +1033,13 @@ class AiCoreRepository(
             }
             if (!allowed) return false to "Scope Denied: Access to $scope is disabled in Apps"
 
-            // Rate limit check: sliding 60 second window
-            val now = System.currentTimeMillis()
-            val window = rateLimitWindows.getOrPut(packageName) { mutableListOf() }
-            synchronized(window) {
-                window.removeAll { now - it > 60_000 }
-                if (window.size >= policy.rateLimitPerMin) {
-                    return Pair(false, "Rate limit exceeded for [$packageName] (${policy.rateLimitPerMin} req/min). Try again later.")
-                }
-                window.add(now)
-            }
-        }
         return Pair(true, "OK")
     }
 
     internal suspend fun taskAccessStatus(pkg: String, access: TaskAccess, intensive: Boolean = false): String {
         if (pkg == appContext.packageName) return "READY"
-        val policy = clientPolicyDao.getPolicyForPackage(pkg) ?: run {
-            registerClient(pkg)
-            return "APPROVAL_REQUIRED"
-        }
+        registerClient(pkg)
+        val policy = clientPolicyDao.getPolicyForPackage(pkg) ?: return "APPROVAL_REQUIRED"
         return when {
             policy.isBlocked -> "DENIED"
             !policy.isWhitelisted -> "APPROVAL_REQUIRED"
@@ -1016,6 +1074,7 @@ class AiCoreRepository(
                 allowInference = allowed && text, allowStructuredJson = false,
                 taskScopes = if (allowed) scopes else 0, allowAppContext = false,
                 allowReadMemory = false, allowWriteMemory = false))
+            if (!allowed) memoryDao.revokeAll(pkg)
         }
         if (!allowed) taskSettings.clearDownloadsFrom(pkg)
     }
@@ -1032,7 +1091,7 @@ class AiCoreRepository(
     }
 
     suspend fun deletePolicy(pkg: String) {
-        clientPolicyDao.deletePolicy(pkg)
+        database.withTransaction { clientPolicyDao.deletePolicy(pkg); memoryDao.revokeAll(pkg) }
         taskSettings.clearDownloadsFrom(pkg)
     }
 
@@ -1063,6 +1122,15 @@ class AiCoreRepository(
         memoryDao.updateMemory(snippet)
     }
 
+    internal suspend fun shareMemory(pkg: String, id: Long, allowed: Boolean) {
+        database.withTransaction {
+            val policy = clientPolicyDao.getPolicyForPackage(pkg)
+            if (allowed && policy?.isWhitelisted == true && !policy.isBlocked && policy.allowReadMemory) {
+                memoryDao.grant(MemoryGrantEntity(pkg, id))
+            } else if (!allowed) memoryDao.revoke(pkg, id)
+        }
+    }
+
     suspend fun deleteMemory(id: Long) {
         memoryDao.deleteMemory(id)
     }
@@ -1076,7 +1144,7 @@ class AiCoreRepository(
             setOf("what", "which", "how", "could", "would", "tell", "about", "this", "that", "with", "from", "please", "the", "and", "for", "our", "you", "your", "remember")
         // Retrieve older relevant memories without materialising the full table.
         val relevant = terms.take(4).flatMap { memoryDao.searchActiveMemoriesBounded(it, 32) }
-        val memories = (relevant + memoryDao.getActiveMemoriesBounded(32)).distinctBy { it.id }
+        val memories = relevant.distinctBy { it.id }.filter { it.sourceApp in setOf("Chat", "Manual", "Private chat") }
         if (memories.isEmpty()) return ""
         val header = "\n[ON-DEVICE USER CONTEXT & MEMORY (BETTER INTELLIGENCE)]\n"
         val footer = "[Use this persistent contextual awareness to give accurate, personalized, and relevant responses]\n\n"
@@ -1117,7 +1185,11 @@ class AiCoreRepository(
         val policy = clientPolicyDao.getPolicyForPackage(packageName) ?: return emptyList()
         if (!policy.isWhitelisted || policy.isBlocked || !policy.allowReadMemory) return emptyList()
         val categories = policy.allowedMemoryCategories.split(',').map { it.trim() }
-        return memoryDao.getActiveMemories().first().filter { "*" in categories || it.category in categories }
+        val selected = memoryDao.grants(packageName).toSet()
+        return memoryDao.getActiveMemories().first().filter {
+            it.id in selected || it.sourceApp == packageName && ("*" in categories || it.category in categories) ||
+                it.sourceApp in setOf("Chat", "Manual") && it.category in categories
+        }
     }
 
     suspend fun querySharedMemoriesAsJson(packageName: String, query: String, limit: Int): String {

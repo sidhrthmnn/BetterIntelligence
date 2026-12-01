@@ -1,3 +1,4 @@
+import java.net.URI
 import java.security.MessageDigest
 
 plugins {
@@ -96,11 +97,19 @@ android {
       "-DBI_ENABLE_OPENCL=${if (openclEnabled.get()) "ON" else "OFF"}"
     ) } }
     targetSdk = 36
-    versionCode = 41
-    versionName = "3.0.3"
+    versionCode = 42
+    versionName = "3.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["localAiExported"] = "true"
+    val reportForm = providers.gradleProperty("biReportFormUrl").orNull.orEmpty().trim()
+    if (reportForm.isNotBlank()) {
+      val formUri = URI(reportForm)
+      require(formUri.scheme == "https" && formUri.host != null && formUri.userInfo == null && formUri.fragment == null) {
+        "biReportFormUrl must be a public HTTPS form URL"
+      }
+    }
+    buildConfigField("String", "AI_REPORT_FORM_URL", '"' + URI(reportForm).toASCIIString() + '"')
     buildConfigField("boolean", "QUALCOMM_NPU_ENABLED", qualcommNpu.get().toString())
     val rustEnabled = providers.gradleProperty("biRustCore").map { it.toBooleanStrict() }.orElse(true)
     buildConfigField("boolean", "RUST_CORE_ENABLED", rustEnabled.get().toString())

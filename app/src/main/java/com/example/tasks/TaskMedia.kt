@@ -39,7 +39,7 @@ internal object TaskMedia {
         }
     }
 
-    private fun prepareImage(bytes: ByteArray, mime: String): ByteArray {
+    fun prepareImage(bytes: ByteArray, mime: String): ByteArray {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         require(bounds.outMimeType == mime && bounds.outWidth in 1..8192 && bounds.outHeight in 1..8192 &&

@@ -15,21 +15,23 @@ class ServiceIntegrationSetupTest {
     @Test fun prepare() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val repository = AiCoreRepository.getInstance(context)
+        val arguments = InstrumentationRegistry.getArguments()
+        val modelName = if (arguments.getString("fixtureModel") == "smol") "SmolLM2 360M Instruct" else "Qwen 2.5 0.5B Instruct"
         val models = kotlinx.coroutines.withTimeout(300_000) {
             repository.allModels.first { list ->
                 list.count { !it.isCustom } == com.example.engine.ModelLibrary.read(context).size &&
-                    list.any { it.name == "Qwen 2.5 0.5B Instruct" && it.isInstalled }
+                    list.any { it.name == modelName && it.isInstalled }
             }
         }
-        repository.switchActiveModel(models.first { it.name == "Qwen 2.5 0.5B Instruct" })
-        val arguments = InstrumentationRegistry.getArguments()
+        repository.switchActiveModel(models.first { it.name == modelName })
+        val sample = if (context.packageName.endsWith(".validation")) "com.example.betterclient.rustvalidation" else "com.example.betterclient"
         if (arguments.getString("approveSample") == "true") {
-            repository.updatePolicy(ClientAppPolicyEntity("com.example.betterclient", "Example AI client", isWhitelisted = true,
+            repository.updatePolicy(ClientAppPolicyEntity(sample, "Example AI client", isWhitelisted = true,
                 isBlocked = arguments.getString("blockSample") == "true",
                 allowInference = arguments.getString("disableInference") != "true",
                 rateLimitPerMin = arguments.getString("requestLimit")?.toIntOrNull() ?: 60))
         } else {
-            repository.deletePolicy("com.example.betterclient")
+            repository.deletePolicy(sample)
         }
         Unit
     }

@@ -73,7 +73,8 @@ data class ClientAppPolicyEntity(
     val primaryModelId: Long? = null,
     val fallbackModelId: Long? = null,
     val allowAppContext: Boolean = false,
-    @androidx.room.ColumnInfo(defaultValue = "0") val taskScopes: Int = 0
+    @androidx.room.ColumnInfo(defaultValue = "0") val taskScopes: Int = 0,
+    val signerDigest: String? = null
 )
 
 @Entity(tableName = "chat_messages")
@@ -103,7 +104,9 @@ data class ConversationEntity(
     val draft: String = "",
     val groundingMode: String = "OFF",
     val contextSummary: String = "",
-    val summaryThroughId: Long = 0
+    val summaryThroughId: Long = 0,
+    @androidx.room.ColumnInfo(defaultValue = "0") val saved: Boolean = false,
+    val importedKey: String? = null
 )
 
 @Entity(tableName = "memory_snippets")
@@ -117,6 +120,11 @@ data class MemorySnippetEntity(
     val isActive: Boolean = true,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "memory_grants", primaryKeys = ["packageName", "memoryId"],
+    indices = [androidx.room.Index("memoryId")], foreignKeys = [androidx.room.ForeignKey(entity = MemorySnippetEntity::class,
+        parentColumns = ["id"], childColumns = ["memoryId"], onDelete = androidx.room.ForeignKey.CASCADE)])
+data class MemoryGrantEntity(val packageName: String, val memoryId: Long)
 
 @Entity(tableName = "hardware_performance_logs")
 data class HardwarePerformanceLogEntity(

@@ -46,6 +46,11 @@ object WebPageExtractor {
         val snippetLimit = policies.flatMap { policy -> Regex("(?i)max-snippet\\s*:\\s*(\\d+)").findAll(policy).map { it.groupValues[1].toIntOrNull() ?: 0 }.toList() }.minOrNull() ?: 8000
         val query = ResearchQuery(question)
         val metadataDate = reportedDate(doc, query)
+        val author = doc.selectFirst("meta[name=author], meta[property=article:author]")?.attr("content").orEmpty()
+            .trim().takeIf { it.length in 2..120 && !it.startsWith("http", true) }.orEmpty()
+        val canonical = doc.selectFirst("link[rel=canonical]")?.absUrl("href").orEmpty().takeIf {
+            GroundingPolicy.publicHttpsUrl(it) && it.toHttpUrl().host.equals(page.url.toHttpUrl().host, true)
+        }.orEmpty()
         if (EventQuery.parse(question) != null) {
             if (blocked.containsMatchIn(doc.title()) || doc.text().length < 1500 && blocked.containsMatchIn(doc.text())) return null
             var remaining = snippetLimit
@@ -56,7 +61,9 @@ object WebPageExtractor {
             if (events.isNotEmpty()) return EvidenceSource(id,
                 doc.title().ifBlank { events.first().venue }.take(200), HtmlDiscovery.canonicalUrl(page.url),
                 events.joinToString("\n\n") { it.fields() }.take(snippetLimit), System.currentTimeMillis(),
-                metadataDate.first, "EVENT_LISTING", metadataDate.second, events = events)
+                metadataDate.first, "EVENT_LISTING", metadataDate.second, events = events, author = author,
+                publishedAt = metadataDate.first.takeIf { metadataDate.second == "PUBLISHED" }.orEmpty(),
+                modifiedAt = metadataDate.first.takeIf { metadataDate.second == "MODIFIED" }.orEmpty(), canonicalUrl = canonical)
         }
         val structured = DocumentEvidence.structured(doc)
         // A non-JavaScript reader should see the publisher's noscript fallback.
@@ -255,7 +262,9 @@ object WebPageExtractor {
         val image = SourceImages.metadata(doc, page.url, policies)
         return EvidenceSource(id, title, HtmlDiscovery.canonicalUrl(page.url), text, System.currentTimeMillis(), date.first, "WEB_PAGE", date.second,
             imageUrl = image?.first.orEmpty(), imageAlt = image?.second.orEmpty(), publicLanguage =
-                if (PublicTopics.parse(question)?.type == PublicEntityType.FILM) PublicTopics.primaryLanguage(title, body) else "")
+                if (PublicTopics.parse(question)?.type == PublicEntityType.FILM) PublicTopics.primaryLanguage(title, body) else "",
+            author = author, publishedAt = dates.firstOrNull { it.second == "PUBLISHED" }?.first.orEmpty(),
+            modifiedAt = dates.filter { it.second == "MODIFIED" }.maxOfOrNull { it.first }.orEmpty(), canonicalUrl = canonical)
     }
 
     /** Re-focus a cached excerpt when shrinking it for a small model context.

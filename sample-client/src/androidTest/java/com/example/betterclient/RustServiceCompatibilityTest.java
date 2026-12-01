@@ -5,8 +5,13 @@ import android.net.Uri;
 import android.os.*;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.example.ipc.ILocalAiCoreService;
+import com.example.ipc.ILocalAiStreamCallback;
 import org.junit.Test;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
@@ -41,6 +46,36 @@ public class RustServiceCompatibilityTest {
             Bundle result = service.get().polishText("the cat sit on a mat.");
             assertEquals(result.toString(), "SUCCESS", result.getString("status"));
             assertNotNull(result.getString("text")); assertFalse(result.getString("text").trim().isEmpty());
+            CountDownLatch firstToken = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            CountDownLatch complete = new CountDownLatch(1);
+            AtomicReference<String> streamError = new AtomicReference<>();
+            ExecutorService worker = Executors.newSingleThreadExecutor();
+            try {
+                service.get().generateStream("Complete this sentence in a few words: The garden has", "", 0f, .9f, 12,
+                    new ILocalAiStreamCallback.Stub() {
+                        public void onToken(String token, int index) {
+                            if (index != 0) return;
+                            firstToken.countDown();
+                            try { release.await(8, TimeUnit.SECONDS); }
+                            catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+                        }
+                        public void onComplete(String text, long duration, float speed, int prompt, int output) { complete.countDown(); }
+                        public void onError(int code, String message) { streamError.set(code + " " + message); complete.countDown(); }
+                    });
+                assertTrue(firstToken.await(20, TimeUnit.SECONDS));
+                Bundle available = service.get().getServiceStatus();
+                assertEquals("READY", available.getString("status"));
+                assertEquals("OTHER_REQUEST", available.getString("activity"));
+                Future<Bundle> next = worker.submit(() -> context.getContentResolver().call(uri, "polish", "i have an apple", null));
+                try { next.get(250, TimeUnit.MILLISECONDS); fail("Polish must wait for the in-flight stream"); }
+                catch (TimeoutException expected) { /* Waiting as intended. */ }
+                release.countDown();
+                assertTrue(complete.await(20, TimeUnit.SECONDS));
+                assertNull(streamError.get());
+                Bundle queued = next.get(100, TimeUnit.SECONDS);
+                assertNotNull(queued); assertEquals(queued.toString(), "SUCCESS", queued.getString("status"));
+            } finally { release.countDown(); worker.shutdownNow(); }
         } finally { context.unbindService(connection); }
     }
 }

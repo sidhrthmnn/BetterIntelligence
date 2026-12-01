@@ -14,10 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ClientAppPolicyEntity::class,
         ChatMessageEntity::class,
         MemorySnippetEntity::class,
+        MemoryGrantEntity::class,
         HardwarePerformanceLogEntity::class,
         ConversationEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +31,16 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
 
     companion object {
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN saved INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN importedKey TEXT")
+                db.execSQL("ALTER TABLE client_policies ADD COLUMN signerDigest TEXT")
+                db.execSQL("CREATE TABLE IF NOT EXISTS memory_grants (packageName TEXT NOT NULL, memoryId INTEGER NOT NULL, PRIMARY KEY(packageName,memoryId), FOREIGN KEY(memoryId) REFERENCES memory_snippets(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_memory_grants_memoryId ON memory_grants(memoryId)")
+            }
+        }
+
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE client_policies ADD COLUMN taskScopes INTEGER NOT NULL DEFAULT 0")
@@ -68,7 +79,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "local_ai_core.db"
-                ).addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build()
+                ).addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build()
                 INSTANCE = instance
                 instance
             }

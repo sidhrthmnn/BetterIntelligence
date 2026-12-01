@@ -66,7 +66,8 @@ data class ResearchOutcome(val sources: List<EvidenceSource>, val failure: Resea
 data class EvidenceSource(val id: Int, val title: String, val url: String, val excerpt: String,
     val retrievedAt: Long, val updatedAt: String = "", val kind: String = "ARTICLE_SUMMARY", val dateKind: String = "",
     val publicPlace: String = "", val discoveryProvider: String = "", val publicQuery: String = "",
-    val imageUrl: String = "", val imageAlt: String = "", val publicLanguage: String = "", val events: List<ScheduledEvent> = emptyList())
+    val imageUrl: String = "", val imageAlt: String = "", val publicLanguage: String = "", val events: List<ScheduledEvent> = emptyList(),
+    val author: String = "", val publishedAt: String = "", val modifiedAt: String = "", val canonicalUrl: String = "")
 
 data class PreparedEvidence(val prompt: String, val sources: List<EvidenceSource>)
 
@@ -74,6 +75,7 @@ data class GroundingResult(val status: String = "LOCAL", val sources: List<Evide
     fun json(): String = JSONArray().apply { sources.forEach { source -> put(JSONObject()
         .put("id", source.id).put("title", source.title).put("url", source.url).put("excerpt", source.excerpt)
         .put("retrievedAt", source.retrievedAt).put("updatedAt", source.updatedAt).put("kind", source.kind).put("dateKind", source.dateKind)
+        .put("author", source.author).put("publishedAt", source.publishedAt).put("modifiedAt", source.modifiedAt).put("canonicalUrl", source.canonicalUrl)
         .apply { if (source.publicPlace.isNotBlank()) put("publicPlace", source.publicPlace)
             if (source.discoveryProvider.isNotBlank()) put("discoveryProvider", source.discoveryProvider)
             if (ConversationalResearch.validPublicQuery(source.publicQuery)) put("publicQuery", source.publicQuery)
@@ -89,10 +91,12 @@ data class GroundingResult(val status: String = "LOCAL", val sources: List<Evide
                     EvidenceSource(item.getInt("id"), item.getString("title"), url, item.optString("excerpt"),
                         item.optLong("retrievedAt"), item.optString("updatedAt"), item.optString("kind"), item.optString("dateKind"),
                         item.optString("publicPlace").takeIf(ConversationalResearch::validPublicPlace).orEmpty(),
-                        item.optString("discoveryProvider").takeIf { it in setOf("DuckDuckGo", "Exa", "Mwmbl", BiDiscovery.providerName) }.orEmpty(),
+                        item.optString("discoveryProvider").takeIf { it in setOf("DuckDuckGo", "Exa", "Mwmbl", "Brave", "SearXNG", "Wikipedia", BiDiscovery.providerName) }.orEmpty(),
                         item.optString("publicQuery").takeIf(ConversationalResearch::validPublicQuery).orEmpty(),
                         item.optString("imageUrl").takeIf(GroundingPolicy::publicHttpsUrl).orEmpty(), item.optString("imageAlt").take(160),
-                        item.optString("publicLanguage").takeIf(PublicTopics::validLanguage).orEmpty(), EventEvidence.fromJson(item.optJSONArray("events"), url))
+                        item.optString("publicLanguage").takeIf(PublicTopics::validLanguage).orEmpty(), EventEvidence.fromJson(item.optJSONArray("events"), url),
+                        item.optString("author").take(120), item.optString("publishedAt").take(32), item.optString("modifiedAt").take(32),
+                        item.optString("canonicalUrl").takeIf(GroundingPolicy::publicHttpsUrl).orEmpty())
                 }
             }
         }.getOrDefault(emptyList())
@@ -278,6 +282,16 @@ class SearchHttp internal constructor(
         error("Image unavailable")
     }
     override suspend fun fetch(url: String): WebDocument = fetchChecked(url, null)
+    override suspend fun fetchApi(url: String, headers: Map<String, String>): WebDocument {
+        require(allowTestUrls || GroundingPolicy.publicHttpsUrl(url)) { "A public HTTPS endpoint is required" }
+        val builder = Request.Builder().url(url).header("Accept", "application/json")
+            .header("User-Agent", "BetterIntelligence/3 (+https://github.com/sidhrthmnn/BetterIntelligence)")
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        // Provider keys and query strings are never replayed to redirects.
+        val reply = request(builder.build())
+        if (reply.code != 200) throw WebRequestException(reply.code, reply.retryAfterMs)
+        return reply.page
+    }
     override suspend fun fetchPage(url: String, permitted: suspend (String) -> Boolean): WebDocument = fetchChecked(url, permitted)
     override suspend fun postJson(url: String, json: String, permitted: suspend (String) -> Boolean): WebDocument {
         require(allowTestUrls || GroundingPolicy.publicHttpsUrl(url)) { "A public HTTPS endpoint is required" }

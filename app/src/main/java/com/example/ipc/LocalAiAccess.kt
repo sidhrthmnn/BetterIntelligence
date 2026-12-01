@@ -48,18 +48,21 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
         }
     }
 
-    fun status(): Bundle {
+    fun status(binderTransport: Boolean = false): Bundle {
         val caller = callerPackage()
         val access = runBlocking(Dispatchers.IO) { repository.clientAccessStatus(caller) }
         val preparation = repository.clientPreparation.state.value
         val preparing = repository.clientPreparation.isPreparing
-        val telemetry = repository.engine.telemetry.value
+        val work = repository.clientRequests.work.value
+        val loading = repository.isModelLoading || preparing || work?.phase in setOf("LOADING", "LOADING_MODEL")
+        val ready = repository.engine.isReady()
+        val working = work != null || repository.engine.telemetry.value.isRunning
         val phase = when {
-            preparing -> preparation.phase
-            repository.isModelLoading -> "LOADING_MODEL"
-            telemetry.isRunning || repository.clientExecution.isLocked -> "OTHER_REQUEST"
+            preparing -> if (preparation.phase == "LOADING_MODEL") "LOADING_MODEL" else "CHECKING_MEMORY"
+            loading -> "LOADING_MODEL"
+            working -> "OTHER_REQUEST"
+            ready -> "READY"
             preparation.failed -> preparation.phase
-            repository.engine.isReady() -> "READY"
             else -> "MODEL_REQUIRED"
         }
         return capabilities().apply {
@@ -67,20 +70,25 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
             putString("intelligence_engine", com.example.rustcore.RustIntelligence.mode.name)
             putBoolean("supports_polish", true)
             putString("polish_language", "en")
-            putBoolean("model_loaded", repository.engine.isReady())
-            putBoolean("model_loading", repository.isModelLoading || preparing)
+            putBoolean("model_loaded", ready)
+            putBoolean("model_loading", loading)
             putBoolean("supports_model_preparation", true)
             putString("activity", phase)
             putString("target_model", if (preparing) preparation.model else repository.modelLoadingTarget)
             putString("model_role", preparation.role)
             putInt("effective_context", preparation.context)
-            if (preparation.failed) putString("error", preparation.error)
-            putString("active_model", if (repository.engine.isReady()) repository.engine.activeModelName else "")
-            putString("status", if (access != "READY") access else if (repository.isModelLoading || preparing) "BUSY"
-                else if (telemetry.isRunning || repository.clientExecution.isLocked) "BUSY"
-                else if (preparation.failed) if (phase == "MODEL_REQUIRED") "MODEL_REQUIRED" else "ERROR"
-                else if (!repository.engine.isReady()) "MODEL_REQUIRED"
-                else "READY")
+            if (phase == preparation.phase && preparation.failed) putString("error", preparation.error)
+            putString("active_model", if (ready) repository.engine.activeModelName else "")
+            // TypeRight's provider API polls BUSY + model_loading. Binder clients
+            // understand LOADING_MODEL. A warm model can accept short queued work.
+            putString("status", when {
+                access != "READY" -> access
+                loading -> if (binderTransport) "LOADING_MODEL" else "BUSY"
+                ready -> "READY"
+                working -> "BUSY"
+                preparation.failed && phase != "MODEL_REQUIRED" -> "ERROR"
+                else -> "MODEL_REQUIRED"
+            })
             putString("settings_package", context.packageName)
             putInt("max_polish_characters", PolishText.MAX_CHARACTERS)
         }
@@ -89,7 +97,7 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
     fun prepareModel(): Bundle {
         val caller = callerPackage()
         val access = runBlocking(Dispatchers.IO) { repository.clientAccessStatus(caller) }
-        if (access == "READY") repository.clientPreparation.request()
+        if (access == "READY" && !repository.engine.isReady()) repository.clientPreparation.request()
         return status()
     }
 
@@ -97,28 +105,27 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
         val caller = callerPackage()
         val uid = Binder.getCallingUid()
         val start = SystemClock.elapsedRealtime()
-        var result = status()
-        if (result.getString("status") == "READY") {
-            result = when {
-                text.isNullOrBlank() || text.length > PolishText.MAX_CHARACTERS -> failure("INVALID_REQUEST", "Provide 1–${PolishText.MAX_CHARACTERS} characters")
-                else -> runBlocking(Dispatchers.Default) {
-                    val (allowed, reason) = repository.checkSecurityAndRateLimit(caller)
-                    if (!allowed) failure(if (reason.startsWith("Rate limit")) "RATE_LIMITED" else "DENIED", reason)
-                    else try { repository.runLegacyClient {
-                        val requested = PolishText.parameters(repository.engine.activeContextLength, text).contextSize
-                        val selected = repository.resolveAndActivateForClient(caller, requested, preferLoaded = true)
-                        if (selected.role == com.example.engine.ModelTierRole.NONE) failure("ERROR", selected.reason)
-                        else {
-                            val params = PolishText.parameters(repository.engine.activeContextLength, text).copy(contextSize = selected.effectiveContext)
-                            val output = repository.engine.generateSync(PolishText.prompt(text), params)
-                            Bundle().apply { putString("status", "SUCCESS"); putString("text", output) }
-                        }
-                    }
-                    } catch (e: Exception) {
-                        failure(if (e.message?.contains("busy", true) == true) "BUSY" else "ERROR",
-                            "The local model could not complete polishing. Try a shorter passage or another model.")
-                    }
+        val result = runBlocking(Dispatchers.IO) {
+            val access = repository.clientAccessStatus(caller)
+            if (access != "READY") return@runBlocking failure(access, "Allow text access for this app in Better Intelligence")
+            if (text.isNullOrBlank() || text.length > PolishText.MAX_CHARACTERS) {
+                return@runBlocking failure("INVALID_REQUEST", "Provide 1–${PolishText.MAX_CHARACTERS} characters")
+            }
+            val (allowed, reason) = repository.checkSecurityAndRateLimit(caller)
+            if (!allowed) return@runBlocking failure(if (reason.startsWith("Rate limit")) "RATE_LIMITED" else "DENIED", reason)
+            try {
+                repository.runLegacyClient(caller) {
+                    val selected = repository.prepareClientInference(caller)
+                    val params = PolishText.parameters(selected.effectiveContext, text)
+                    val output = repository.engine.generateSync(PolishText.prompt(text), params)
+                    Bundle().apply { putString("status", "SUCCESS"); putString("text", output) }
                 }
+            } catch (e: ClientRequestFailure) {
+                failure(e.status, e.message.orEmpty())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failure("ERROR", "The local model could not complete polishing. Try a shorter passage or another model.")
             }
         }
         val elapsed = SystemClock.elapsedRealtime() - start
@@ -158,8 +165,9 @@ object PolishText {
         val instruction = if (malayalam.containsMatchIn(text)) SYSTEM_PROMPT.replace(
             "You proofread English text.",
             "You proofread Malayalam and mixed-language text. Never translate or transliterate. Preserve the original language and script.") else SYSTEM_PROMPT
+        val output = if (text.isBlank()) 1024 else (text.toByteArray().size / 2 + 32).coerceIn(48, 1024)
         return GenerationParams(systemPrompt = instruction, temperature = 0f,
-            contextSize = size, maxTokens = minOf(1024, size / 2))
+            contextSize = size, maxTokens = minOf(output, size / 2))
     }
 
 }

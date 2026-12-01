@@ -131,9 +131,13 @@ interface ChatDao {
 interface ConversationDao {
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC, id DESC")
     fun all(): Flow<List<ConversationEntity>>
+    @Query("SELECT * FROM conversations WHERE instr(lower(title), lower(:query)) > 0 OR EXISTS (SELECT 1 FROM chat_messages AS m WHERE m.conversationId = conversations.id AND instr(lower(m.content), lower(:query)) > 0) ORDER BY updatedAt DESC, id DESC LIMIT 100")
+    fun search(query: String): Flow<List<ConversationEntity>>
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun get(id: Long): ConversationEntity?
     @Insert suspend fun insert(conversation: ConversationEntity): Long
+    @Query("SELECT id FROM conversations WHERE importedKey = :key LIMIT 1") suspend fun importedId(key: String): Long?
+    @Query("UPDATE conversations SET saved = :value WHERE id = :id") suspend fun save(id: Long, value: Boolean)
     @Query("UPDATE conversations SET draft = :draft WHERE id = :id")
     suspend fun saveDraft(id: Long, draft: String)
     @Query("UPDATE conversations SET groundingMode = :mode WHERE id = :id")
@@ -150,6 +154,11 @@ interface ConversationDao {
 
 @Dao
 interface MemorySnippetDao {
+    @Query("SELECT * FROM memory_grants") fun grants(): Flow<List<MemoryGrantEntity>>
+    @Query("SELECT memoryId FROM memory_grants WHERE packageName = :pkg") suspend fun grants(pkg: String): List<Long>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun grant(value: MemoryGrantEntity)
+    @Query("DELETE FROM memory_grants WHERE packageName = :pkg AND memoryId = :id") suspend fun revoke(pkg: String, id: Long)
+    @Query("DELETE FROM memory_grants WHERE packageName = :pkg") suspend fun revokeAll(pkg: String)
     @Query("SELECT * FROM memory_snippets WHERE isActive = 1 ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getActiveMemoriesBounded(limit: Int): List<MemorySnippetEntity>
     @Query("SELECT * FROM memory_snippets WHERE isActive = 1 AND (title LIKE '%' || :query || '%' OR content LIKE '%' || :query || '%') ORDER BY timestamp DESC LIMIT :limit")

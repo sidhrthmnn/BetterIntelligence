@@ -20,7 +20,7 @@ class GenerationPreferencesTest {
             repository.saveGenerationPreferences(GenerationParams(threads = 4))
             repository.saveActiveConversation(123)
             repository.saveAppearance("DARK")
-            assertEquals("AMOLED", repository.appearance.first())
+            assertEquals("DARK", repository.appearance.first())
             repository.saveAppearance("LIGHT")
             assertEquals("LIGHT", repository.appearance.first())
             repository.saveAppearance("AMOLED")

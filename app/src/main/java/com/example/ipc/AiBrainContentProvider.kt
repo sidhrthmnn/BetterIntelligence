@@ -77,8 +77,8 @@ class AiBrainContentProvider : ContentProvider() {
                     return cursor
                 }
 
-                val output = runBlocking(Dispatchers.Default) { repo.runLegacyClient {
-                    repo.resolveAndActivateForClient(callingPkg, 1024, preferLoaded = true)
+                val output = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "INFERENCE") {
+                    repo.prepareClientInference(callingPkg, 1024)
                     val effectiveSystem = repo.buildClientSystemPrompt(callingPkg, systemPrompt)
                     repo.engine.generateSync(
                         prompt,
@@ -105,8 +105,8 @@ class AiBrainContentProvider : ContentProvider() {
                     return cursor
                 }
 
-                val json = runBlocking(Dispatchers.Default) { repo.runLegacyClient {
-                    repo.resolveAndActivateForClient(callingPkg, 1024, preferLoaded = true)
+                val json = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
+                    repo.prepareClientInference(callingPkg, 1024)
                     repo.engine.extractStructuredJson(text, keys)
                 } }
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(8L)
@@ -128,8 +128,8 @@ class AiBrainContentProvider : ContentProvider() {
                     return cursor
                 }
 
-                val routed = runBlocking(Dispatchers.Default) { repo.runLegacyClient {
-                    repo.resolveAndActivateForClient(callingPkg, 1024, preferLoaded = true)
+                val routed = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
+                    repo.prepareClientInference(callingPkg, 1024)
                     repo.engine.routeIntent(utterance, routes)
                 } }
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(6L)
@@ -163,15 +163,14 @@ class AiBrainContentProvider : ContentProvider() {
                 cursor.addRow(arrayOf("Unsupported URI: $uri"))
                 cursor
             }
-        } } catch (e: IllegalStateException) {
-            if (e.message?.contains("busy", true) != true) throw e
+        } } catch (e: ClientRequestFailure) {
             val columns = when (uriMatcher.match(uri)) {
                 MATCH_GENERATE -> arrayOf("status", "response", "model", "latency_ms")
                 MATCH_EXTRACT_JSON -> arrayOf("status", "json_payload", "latency_ms")
                 MATCH_ROUTE_INTENT -> arrayOf("status", "routing_json", "latency_ms")
                 else -> throw e
             }
-            MatrixCursor(columns).apply { addRow(arrayOfNulls<Any>(columns.size).apply { this[0] = "BUSY" }) }
+            MatrixCursor(columns).apply { addRow(arrayOfNulls<Any>(columns.size).apply { this[0] = e.status; this[1] = e.message }) }
         }
     }
 
@@ -214,8 +213,8 @@ class AiBrainContentProvider : ContentProvider() {
         if (method == "polish") return access.polish(arg ?: extras?.getString("text"))
         return try { legacyCall(method, arg, extras) }
         catch (e: Exception) { Bundle().apply {
-            putString("status", if (e.message?.contains("busy", true) == true) "BUSY" else "ERROR")
-            putString("error", "Local AI request failed")
+            putString("status", (e as? ClientRequestFailure)?.status ?: "ERROR")
+            putString("error", (e as? ClientRequestFailure)?.message ?: "Local AI request failed")
         } }
     }
 
@@ -237,8 +236,8 @@ class AiBrainContentProvider : ContentProvider() {
                     result.putString("error", reason)
                     return result
                 }
-                val output = runBlocking(Dispatchers.Default) { repo.runLegacyClient {
-                    repo.resolveAndActivateForClient(callingPkg, 1024, preferLoaded = true)
+                val output = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "INFERENCE") {
+                    repo.prepareClientInference(callingPkg, 1024)
                     val effectiveSystem = repo.buildClientSystemPrompt(callingPkg, systemPrompt)
                     repo.engine.generateSync(prompt, GenerationParams(systemPrompt = effectiveSystem, maxTokens = 256))
                 } }
@@ -259,8 +258,8 @@ class AiBrainContentProvider : ContentProvider() {
                     result.putString("error", reason)
                     return result
                 }
-                val json = runBlocking(Dispatchers.Default) { repo.runLegacyClient {
-                    repo.resolveAndActivateForClient(callingPkg, 1024, preferLoaded = true)
+                val json = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
+                    repo.prepareClientInference(callingPkg, 1024)
                     repo.engine.extractStructuredJson(text, keys)
                 } }
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(8L)
@@ -280,8 +279,8 @@ class AiBrainContentProvider : ContentProvider() {
                     result.putString("error", reason)
                     return result
                 }
-                val routed = runBlocking(Dispatchers.Default) { repo.runLegacyClient {
-                    repo.resolveAndActivateForClient(callingPkg, 1024, preferLoaded = true)
+                val routed = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
+                    repo.prepareClientInference(callingPkg, 1024)
                     repo.engine.routeIntent(utterance, routes)
                 } }
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(6L)

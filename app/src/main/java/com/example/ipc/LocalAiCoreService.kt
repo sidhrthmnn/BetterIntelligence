@@ -22,10 +22,13 @@ import com.example.data.IpcLogEntity
 import com.example.engine.GenerationParams
 import com.example.engine.StreamTokenListener
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 
@@ -36,8 +39,8 @@ import kotlinx.coroutines.flow.first
 class LocalAiCoreService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private val legacyExecuting = java.util.concurrent.atomic.AtomicBoolean()
-    private val inferenceOwner = java.util.concurrent.atomic.AtomicInteger(-1)
+    private val streams = java.util.concurrent.ConcurrentHashMap<Int, Job>()
+    private val syncOwner = java.util.concurrent.atomic.AtomicInteger(-1)
     private val repository by lazy { AiCoreRepository.getInstance(applicationContext) }
 
     private val taskRouter = lazy { TaskRouter(applicationContext, repository, serviceScope) }
@@ -53,12 +56,6 @@ class LocalAiCoreService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
-    // AIDL v2 has no context argument. Use BI's user-selected mobile context
-    // instead of silently rebuilding a 4K graph behind chat's 2K configuration.
-    private fun clientContextSize(): Int = runBlocking(Dispatchers.IO) {
-        repository.clientContextSize()
-    }
-
     private fun enforceCallerPermission() {
         LocalAiCaller.packageForUid(this)
     }
@@ -69,13 +66,13 @@ class LocalAiCoreService : Service() {
         if (taskRouter.isInitialized()) repository.idleTaskResources(false)
     }
 
-    private suspend fun <T> runOwnedLegacy(block: suspend () -> T): T = repository.runLegacyClient {
-        legacyExecuting.set(true)
-        try { block() } finally { legacyExecuting.set(false) }
-    }
+    private suspend fun <T> runOwnedLegacy(pkg: String, uid: Int, scope: String = "INFERENCE", block: suspend () -> T): T =
+        repository.runLegacyClient(pkg, scope) {
+            syncOwner.set(uid)
+            try { block() } finally { syncOwner.set(-1) }
+        }
 
     override fun onDestroy() {
-        if (legacyExecuting.get()) repository.engine.cancelGeneration()
         if (taskRouter.isInitialized()) taskRouter.value.close()
         serviceScope.cancel()
         super.onDestroy()
@@ -121,20 +118,19 @@ class LocalAiCoreService : Service() {
             }
 
             val startTime = System.currentTimeMillis()
-            check(inferenceOwner.compareAndSet(-1, callingUid)) { "AI Core is busy" }
-            val result = try { runBlocking(Dispatchers.Default) { runOwnedLegacy {
-                repository.resolveAndActivateForClient(callingPackage, clientContextSize(), preferLoaded = true)
+            val result = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
+                val selected = repository.prepareClientInference(callingPackage)
                 val finalSystemPrompt = repository.buildClientSystemPrompt(callingPackage, safeSystemPrompt)
                 repository.engine.generateSync(
                     safePrompt,
                     GenerationParams(
                         temperature = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else 0.7f,
                         maxTokens = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 256,
-                        contextSize = clientContextSize(),
+                        contextSize = selected.effectiveContext,
                         systemPrompt = finalSystemPrompt.ifBlank { null }
                     )
                 )
-            } } } finally { inferenceOwner.set(-1) }
+            } }
             val latency = System.currentTimeMillis() - startTime
             val approxTokens = repository.engine.telemetry.value.completionTokens
             val tokPerSec = repository.engine.telemetry.value.tokensPerSecond
@@ -155,16 +151,12 @@ class LocalAiCoreService : Service() {
                 callback.onError(if (reason.contains("Rate limit")) 429 else 403, reason)
                 return
             }
-            if (!inferenceOwner.compareAndSet(-1, uid)) {
-                callback.onError(409, "AI Core is busy")
-                return
-            }
-            serviceScope.launch {
+            val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+                val requestJob = checkNotNull(currentCoroutineContext()[Job])
                 try {
-                    runOwnedLegacy {
+                    val (result, elapsed, end) = repository.runLegacyClient(pkg) {
                         val safePrompt = sanitizeInput(prompt)
-                        val selected = repository.resolveAndActivateForClient(pkg, repository.clientContextSize(), preferLoaded = true)
-                        check(selected.role != com.example.engine.ModelTierRole.NONE) { selected.reason }
+                        val selected = repository.prepareClientInference(pkg)
                         val finalSystemPrompt = repository.buildClientSystemPrompt(pkg, sanitizeInput(systemPrompt))
                         val params = GenerationParams(
                             temperature = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else .7f,
@@ -180,16 +172,40 @@ class LocalAiCoreService : Service() {
                         }
                         val end = repository.engine.telemetry.value
                         val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                        callback.onComplete(result, elapsed, end.tokensPerSecond, end.promptTokens, end.completionTokens)
-                        logCall(pkg, uid, "STREAM", "", "", elapsed, end.tokensPerSecond, end.completionTokens, "SUCCESS")
+                        Triple(result, elapsed, end)
                     }
+                    streams.remove(uid, requestJob)
+                    runCatching { callback.onComplete(result, elapsed, end.tokensPerSecond, end.promptTokens, end.completionTokens) }
+                    logCall(pkg, uid, "STREAM", "", "", elapsed, end.tokensPerSecond, end.completionTokens, "SUCCESS")
                 } catch (_: CancellationException) {
+                    streams.remove(uid, requestJob)
                     runCatching { callback.onError(499, "Inference cancelled") }
-                } catch (e: Exception) {
-                    runCatching { callback.onError(if (e.message?.contains("busy", true) == true) 409 else 500,
-                        if (e.message?.contains("busy", true) == true) "AI Core is busy" else "Local inference failed") }
-                } finally { inferenceOwner.set(-1) }
+                } catch (e: ClientRequestFailure) {
+                    streams.remove(uid, requestJob)
+                    val code = when (e.status) {
+                        "BUSY" -> 409
+                        "DENIED" -> 403
+                        else -> 500
+                    }
+                    runCatching { callback.onError(code, e.message.orEmpty()) }
+                } catch (_: Exception) {
+                    streams.remove(uid, requestJob)
+                    runCatching { callback.onError(500, "Local inference failed") }
+                }
             }
+            if (streams.putIfAbsent(uid, job) != null) {
+                job.cancel()
+                callback.onError(409, "This app already has an active or waiting request")
+                return
+            }
+            val remote = callback.asBinder()
+            val death = IBinder.DeathRecipient { job.cancel() }
+            job.invokeOnCompletion {
+                streams.remove(uid, job)
+                runCatching { remote.unlinkToDeath(death, 0) }
+            }
+            try { remote.linkToDeath(death, 0); job.start() }
+            catch (_: android.os.RemoteException) { job.cancel() }
         }
 
         override fun getEmbeddings(text: String?): FloatArray {
@@ -220,11 +236,10 @@ class LocalAiCoreService : Service() {
             }
 
             val startTime = System.currentTimeMillis()
-            check(inferenceOwner.compareAndSet(-1, callingUid)) { "AI Core is busy" }
-            val summary = try { runBlocking(Dispatchers.Default) { runOwnedLegacy {
-                repository.resolveAndActivateForClient(callingPackage, clientContextSize(), preferLoaded = true)
+            val summary = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
+                repository.prepareClientInference(callingPackage)
                 repository.engine.summarize(safeText, if (maxWords > 0) maxWords.coerceIn(10, 500) else 60)
-            } } } finally { inferenceOwner.set(-1) }
+            } }
             val latency = System.currentTimeMillis() - startTime
             logCall(callingPackage, callingUid, "SUMMARIZE", safeText, summary, latency, repository.engine.telemetry.value.tokensPerSecond, repository.engine.telemetry.value.completionTokens, "SUCCESS")
             return summary
@@ -243,11 +258,10 @@ class LocalAiCoreService : Service() {
             }
 
             val startTime = System.currentTimeMillis()
-            check(inferenceOwner.compareAndSet(-1, callingUid)) { "AI Core is busy" }
-            val result = try { runBlocking(Dispatchers.Default) { runOwnedLegacy {
-                repository.resolveAndActivateForClient(callingPackage, clientContextSize(), preferLoaded = true)
+            val result = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
+                repository.prepareClientInference(callingPackage)
                 repository.engine.classify(safeText, labels)
-            } } } finally { inferenceOwner.set(-1) }
+            } }
             val latency = System.currentTimeMillis() - startTime
             logCall(callingPackage, callingUid, "CLASSIFY", safeText, result, latency, repository.engine.telemetry.value.tokensPerSecond, repository.engine.telemetry.value.completionTokens, "SUCCESS")
             return result
@@ -255,7 +269,10 @@ class LocalAiCoreService : Service() {
 
         override fun cancelActiveGeneration() {
             enforceCallerPermission()
-            if (legacyExecuting.get() && inferenceOwner.get() == Binder.getCallingUid()) repository.engine.cancelGeneration()
+            val uid = Binder.getCallingUid()
+            val stream = streams[uid]
+            if (stream != null) stream.cancel()
+            else if (syncOwner.get() == uid) repository.engine.cancelGeneration()
         }
 
         override fun getEngineTelemetryJson(): String {
@@ -265,15 +282,12 @@ class LocalAiCoreService : Service() {
 
         override fun getServiceStatus(): android.os.Bundle {
             enforceCallerPermission()
-            return LocalAiAccess(this@LocalAiCoreService, repository).status()
+            return LocalAiAccess(this@LocalAiCoreService, repository).status(binderTransport = true)
         }
 
         override fun polishText(text: String?): android.os.Bundle {
             enforceCallerPermission()
-            val uid = Binder.getCallingUid()
-            if (!inferenceOwner.compareAndSet(-1, uid)) return android.os.Bundle().apply { putString("status", "BUSY") }
-            return try { LocalAiAccess(this@LocalAiCoreService, repository).polish(text) }
-            finally { inferenceOwner.set(-1) }
+            return LocalAiAccess(this@LocalAiCoreService, repository).polish(text)
         }
 
         override fun getApiVersion(): Int {
@@ -339,15 +353,13 @@ class LocalAiCoreService : Service() {
         val uid = Binder.getCallingUid()
         val (allowed, reason) = runBlocking { repository.checkSecurityAndRateLimit(pkg, scope) }
         if (!allowed) return org.json.JSONObject().put("error", reason).toString()
-        if (inference) check(inferenceOwner.compareAndSet(-1, uid)) { "AI Core is busy" }
-        return try { runBlocking(Dispatchers.Default) {
+        return runBlocking(Dispatchers.Default) {
             if (!inference) block()
-            else runOwnedLegacy {
-                repository.resolveAndActivateForClient(pkg, clientContextSize(), preferLoaded = true)
+            else runOwnedLegacy(pkg, uid, scope) {
+                repository.prepareClientInference(pkg)
                 block()
             }
-        } }
-        finally { if (inference) inferenceOwner.set(-1) }
+        }
     }
 
     private fun sanitizeInput(input: String?): String {

@@ -53,7 +53,7 @@ withContext(Dispatchers.IO) {
 
 `status` returns a Bundle with `api_version=2`, `supports_polish=true`, `polish_language=en`, `model_loaded`, `active_model`, `max_polish_characters=4000`, `settings_package`, and `status`. It registers the caller but does not consume the inference rate limit. Readiness reflects the actual runtime; an installed but unloaded model is not ready.
 
-Version 2.0 adds the optional `model_loading` boolean. Startup restoration and model replacement return the existing `BUSY` status while work is in progress, so older clients can show their normal wait/retry message. `MODEL_REQUIRED` means initialization has settled without a ready selected model. Approval/denial still takes priority over either state. No AIDL method or transaction ordering changes.
+`model_loading` distinguishes cold startup and model changes from inference. ContentProvider status keeps `BUSY` while loading for older TypeRight clients. Binder status reports `LOADING_MODEL` with the same loading flag. Approval and denial take precedence. An active warm model reports `READY` with `activity=OTHER_REQUEST` if the scheduler can admit another request. No AIDL method or transaction ordering changes.
 
 ### Explicit RAM-aware preparation (2.3.0-beta2)
 
@@ -70,7 +70,7 @@ Poll `status` with a bounded deadline while `model_loading=true` / `status=BUSY`
 | `model_role` | Selected Primary, stepped Primary or `SECONDARY_FALLBACK` |
 | `effective_context` | Context admitted for the prepared model |
 
-Status reads alone never load a model or invoke an LLM. When `OTHER_REQUEST` is active, explain that another request is running and let the user retry; do not queue stale editor text. Approval still takes precedence. A loading deadline must leave editor text unchanged and discard any later result from a cancelled editor session. Consumers without the optional capability continue using the existing v2 fields and AIDL methods.
+Status reads alone never load a model or invoke an LLM. BI now shares one inference owner across its own chat and outside apps. It admits up to three legacy requests at a time and waits at most 12 seconds for engine ownership. A full or timed-out admission returns `BUSY`. Task v3 keeps its bounded queue and exposes `WAITING_FOR_ENGINE`. Retain the editor-session cancellation and stale-result checks in the client. Queueing does not expand the permission scope. BI checks the grant again before a queued request runs.
 
 TypeRight 222 waits up to 60 seconds for preparation and labels connecting, RAM checks, fallback loading, input processing, actual token generation and completion separately. It sends the selection only after readiness, does not replay inference, and retains its existing cancellation and editor-session protection. Model quality still depends on the selected fallback; a successful load does not guarantee a good correction.
 

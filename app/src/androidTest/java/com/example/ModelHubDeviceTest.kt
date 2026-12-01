@@ -15,25 +15,21 @@ import org.junit.Test
 
 class ModelHubDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-    @Test fun modelsAreHomeAndOnlyModelsAppsAndSettingsArePrimaryDestinations() = runBlocking {
+    @Test fun chatIsHomeAndDrawerKeepsModelAndConnectionDestinations(): Unit = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".validation"))
         val vm = ViewModelProvider(compose.activity)[AiCoreViewModel::class.java]
         val repo = AiCoreRepository.getInstance(context)
         val before = repo.conversations.first().size
-        assertEquals(AppTab.MODELS, vm.currentTab.value)
-        compose.onNodeWithTag("models_list").assertIsDisplayed()
-        compose.onNodeWithTag("chat_input_field").assertDoesNotExist()
-        compose.onNodeWithTag("new_chat").assertDoesNotExist()
-        compose.onNodeWithTag("open_history").assertDoesNotExist()
-        compose.onNodeWithTag("nav_CONNECT").performClick()
-        compose.onNodeWithTag("connect_list").assertIsDisplayed()
-        compose.onNodeWithTag("nav_SETTINGS").performClick()
-        compose.onNodeWithTag("settings_list").assertIsDisplayed()
-        compose.onNodeWithText("Web & grounding").assertDoesNotExist()
-        compose.onNodeWithText("Memory").assertDoesNotExist()
-        compose.onNodeWithTag("nav_MODELS").performClick()
-        compose.onNodeWithTag("models_list").assertIsDisplayed()
+        assertEquals(AppTab.CHAT, vm.currentTab.value)
+        compose.onNodeWithTag("chat_screen").assertIsDisplayed()
+        compose.onNodeWithTag("chat_input").assertIsDisplayed()
+        for ((nav, page) in listOf("CONNECT" to "connect_list", "SETTINGS" to "settings_list", "MODELS" to "models_list")) {
+            compose.onNodeWithTag("nav_open").performClick()
+            compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("nav_$nav").assertIsDisplayed() }.isSuccess }
+            compose.onNodeWithTag("nav_$nav").performClick()
+            compose.onNodeWithTag(page).assertIsDisplayed()
+        }
         assertEquals(before, repo.conversations.first().size)
     }
 }

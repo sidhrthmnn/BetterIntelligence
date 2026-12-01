@@ -53,13 +53,17 @@ import java.io.File
 import java.io.FileOutputStream
 
 enum class AppTab(val title: String) {
+    CHAT("Better Intelligence"),
     OPTIMISE("Optimise your AI"),
     MODELS("Models"),
     CONNECT("Connected apps"),
     SETTINGS("Settings"),
     APPEARANCE("Appearance"),
     PRIVACY("Privacy & data"),
-    ADVANCED("Advanced & about")
+    ADVANCED("Advanced & about"),
+    WEB("Web search"),
+    MEMORY("Memory"),
+    TRANSFER("Import conversations")
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -72,6 +76,9 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     val taskResourcePolicy = repository.taskSettings.resourcePolicy
     val modelDownloadApprovals = repository.taskSettings.downloadApprovals
     val taskActivity = repository.recentIpcLogs
+    internal val clientWork = repository.clientRequests.work
+    internal val modelLoadCount = repository.modelLoadingCount
+    internal val preparation = repository.clientPreparation.state
 
     fun updateTaskSettings(type: TaskType, transform: (CapabilitySettings) -> CapabilitySettings) {
         viewModelScope.launch(Dispatchers.IO) { repository.taskSettings.update(type, transform) }
@@ -219,7 +226,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     val clientPolicies: StateFlow<List<ClientAppPolicyEntity>> = repository.clientPolicies
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val appearance = repository.preferencesRepository.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, "AMOLED")
+    val appearance = repository.preferencesRepository.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, "DARK")
     val performanceLogs: StateFlow<List<HardwarePerformanceLogEntity>> = repository.allPerformanceLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -239,7 +246,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
 
     // Active Navigation Tab
     private val navigation = (savedState.get<ArrayList<String>>("navigation")?.mapNotNull { runCatching { AppTab.valueOf(it) }.getOrNull() }
-        ?.takeIf { it.firstOrNull() == AppTab.MODELS } ?: listOf(AppTab.MODELS)).toMutableList()
+        ?.takeIf { it.firstOrNull() == AppTab.CHAT } ?: listOf(AppTab.CHAT)).toMutableList()
     private val _currentTab = MutableStateFlow(navigation.last())
     val currentTab: StateFlow<AppTab> = _currentTab.asStateFlow()
     private val _navigationDepth = MutableStateFlow(navigation.size)
@@ -390,8 +397,11 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
 
     fun selectTab(tab: AppTab) {
         if (tab == _currentTab.value) return
-        if (tab in setOf(AppTab.MODELS, AppTab.CONNECT, AppTab.SETTINGS)) { navigation.clear(); if (tab != AppTab.MODELS) navigation += AppTab.MODELS }
-        navigation += tab
+        if (tab in setOf(AppTab.CHAT, AppTab.MODELS, AppTab.CONNECT, AppTab.SETTINGS)) {
+            navigation.clear()
+            navigation += AppTab.CHAT
+        }
+        if (tab != AppTab.CHAT) navigation += tab
         _currentTab.value = tab
         _navigationDepth.value = navigation.size
         savedState["navigation"] = ArrayList(navigation.map { it.name })

@@ -75,6 +75,7 @@ fun SourceReferences(sources: List<EvidenceSource>, selectedId: Int?, onDismiss:
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text("[${source.id}] ${source.title}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(source.url.toHttpUrl().host, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        source.publishedAt.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
                         if (source.kind == "INSTANT_ANSWER") Text("DuckDuckGo topic summary · Publisher page not checked", style = MaterialTheme.typography.labelSmall)
                         if (sources.size > 1) TextButton(onClick = { runCatching { website.openUri(source.url) } }, contentPadding = PaddingValues(0.dp)) {
                             Text("Open website", style = MaterialTheme.typography.labelSmall)
@@ -93,6 +94,7 @@ fun SourceReferences(sources: List<EvidenceSource>, selectedId: Int?, onDismiss:
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(source.url.toHttpUrl().host, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     Text(source.url, style = MaterialTheme.typography.bodySmall)
+                    source.author.takeIf { it.isNotBlank() }?.let { Text("By $it", style = MaterialTheme.typography.bodySmall) }
                     if (source.kind == "INSTANT_ANSWER") Text("Summary retrieved from DuckDuckGo's Instant Answer API. The linked publisher page was not independently checked. Source date unknown.", style = MaterialTheme.typography.bodySmall)
                     else if (source.discoveryProvider.isNotBlank()) Text("Found via ${source.discoveryProvider}; publisher page read by BI", style = MaterialTheme.typography.bodySmall)
                     if (source.discoveryProvider == LegacyTopicEvidence.providerName) DuckDuckGoAttribution(source.title)

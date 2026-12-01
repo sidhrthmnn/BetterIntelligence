@@ -28,28 +28,32 @@ import java.util.Date
 
 @Composable
 private fun SettingsRow(title: String, subtitle: String, icon: ImageVector? = null, onClick: () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("setting_$title"),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) },
+        ListItem(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("setting_$title"),
+            headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) },
             supportingContent = { Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) },
             leadingContent = icon?.let { { Icon(it, null, tint = MaterialTheme.colorScheme.primary) } },
             trailingContent = { Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface))
-    }
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background))
 }
 
 @Composable
 fun SettingsScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
+    val models by viewModel.allModels.collectAsState()
+    var assignments by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { SettingsRow("Appearance", when (appearance) { "LIGHT" -> "Light"; "AMOLED" -> "AMOLED"; else -> "Dark" }, Icons.Default.Palette) { viewModel.selectTab(AppTab.APPEARANCE) } }
+        item { SettingsRow("Models and intelligence", "Automatic and task-specific model choices", Icons.Default.Memory) { assignments = true } }
+        item { SettingsRow("Web search", "Search permission and providers", Icons.Default.Public) { viewModel.selectTab(AppTab.WEB) } }
+        item { SettingsRow("Memory", "Personalisation and saved notes", Icons.Default.Bookmark) { viewModel.selectTab(AppTab.MEMORY) } }
         item { DetailDisclosure("Downloads", "Wi-Fi, background downloads and notifications", Modifier.testTag("setting_Models_Downloads")) {
             ModelsDownloadsPreferences(viewModel)
         } }
-        item { SettingsRow("Appearance", if (appearance == "LIGHT") "Light mode" else "Dark mode", Icons.Default.Palette) { viewModel.selectTab(AppTab.APPEARANCE) } }
         item { SettingsRow("Privacy & data", "Your data, storage and permissions", Icons.Default.Lock) { viewModel.selectTab(AppTab.PRIVACY) } }
+        item { SettingsRow("Import conversations", "Bring across a Neuron chat", Icons.Default.FileOpen) { viewModel.selectTab(AppTab.TRANSFER) } }
         item { SettingsRow("Advanced & about", "Processing, performance and app details", Icons.Default.Tune) { viewModel.selectTab(AppTab.ADVANCED) } }
     }
+    if (assignments) MyAiSetup(viewModel, models, null) { assignments = false }
 }
 
 @Composable
@@ -116,7 +120,7 @@ fun AppearanceScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Choose your look", style = MaterialTheme.typography.titleMedium)
-        listOf("LIGHT" to "Light mode", "AMOLED" to "Dark mode").forEach { (value, label) ->
+        listOf("LIGHT" to "Light", "DARK" to "Dark", "AMOLED" to "AMOLED").forEach { (value, label) ->
             OutlinedCard(Modifier.fillMaxWidth().clickable { viewModel.setAppearance(value) },
                 colors = CardDefaults.outlinedCardColors(containerColor = if (appearance == value) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -137,7 +141,7 @@ fun PrivacyScreen() {
             Text("Models run locally. Connected apps send only the requests you allow. There is no automatic cloud inference fallback.", style = MaterialTheme.typography.bodyMedium)
             Text("App access and memory sharing have separate permissions.", style = MaterialTheme.typography.bodySmall) } }
         item { ScreenCard { Text("Internet and backups", style = MaterialTheme.typography.titleMedium)
-            Text("Internet is used to discover and download models. BI does not browse the web or send connected-app requests to a search service.", style = MaterialTheme.typography.bodyMedium)
+            Text("BI needs internet to download models. If you allow web search, it sends public search terms. Connected-app requests and file analysis stay on this device.", style = MaterialTheme.typography.bodyMedium)
             Text("Android backup follows your system settings. Downloaded models and device-specific setup data are excluded.", style = MaterialTheme.typography.bodySmall) } }
         item { TextButton(onClick = { runCatching { uri.openUri("https://haveanidea-privacy-policy.ai.studio") } }) { Text("Privacy policy") } }
     }

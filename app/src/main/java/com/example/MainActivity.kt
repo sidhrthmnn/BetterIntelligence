@@ -9,12 +9,14 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -24,12 +26,15 @@ import com.example.service.ModelDownloadQueue
 import kotlinx.coroutines.launch
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
-import com.example.ui.components.BiAvatar
+import com.example.chat.ChatViewModel
 import com.example.ui.screens.*
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.chatColors
+import com.example.ui.components.BiAvatar
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AiCoreViewModel by viewModels()
+    private val chat: ChatViewModel by viewModels()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -47,61 +52,78 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = appearance == "LIGHT"
                 }
             }
-            MyApplicationTheme(darkTheme = appearance != "LIGHT") { MainAppContent(viewModel) }
+            MyApplicationTheme(darkTheme = appearance != "LIGHT", amoled = appearance == "AMOLED") { MainAppContent(viewModel, chat) }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppContent(viewModel: AiCoreViewModel) {
+internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
     val destination by viewModel.currentTab.collectAsState()
     val message by viewModel.userMessage.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    val roots = setOf(AppTab.MODELS, AppTab.CONNECT, AppTab.SETTINGS)
-    val selectedRoot = when (destination) {
-        AppTab.MODELS, AppTab.OPTIMISE -> AppTab.MODELS
-        AppTab.CONNECT -> AppTab.CONNECT
-        else -> AppTab.SETTINGS
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val roots = setOf(AppTab.CHAT, AppTab.MODELS, AppTab.CONNECT, AppTab.SETTINGS)
+    fun navigate(tab: AppTab) {
+        scope.launch { drawer.close() }
+        viewModel.selectTab(tab)
     }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); viewModel.clearUserMessage() } }
-    BackHandler(destination != AppTab.MODELS) { viewModel.navigateBack() }
-    Scaffold(
-        modifier = Modifier.fillMaxSize().imePadding(),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(title = { Text(destination.title, style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    if (destination in roots) BiAvatar(false)
-                    else IconButton(onClick = viewModel::navigateBack, modifier = Modifier.testTag("navigate_back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
-        },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
-                listOf(Triple(AppTab.MODELS, "Models", Icons.Default.Memory),
-                    Triple(AppTab.CONNECT, "Apps", Icons.Default.Apps),
-                    Triple(AppTab.SETTINGS, "Settings", Icons.Default.Settings)).forEach { (tab, label, icon) ->
-                    NavigationBarItem(selected = selectedRoot == tab, onClick = { viewModel.selectTab(tab) },
-                        icon = { Icon(icon, null) }, label = { Text(label) }, modifier = Modifier.testTag("nav_${tab.name}"))
+    BackHandler(drawer.isOpen || destination != AppTab.CHAT) {
+        if (drawer.isOpen) scope.launch { drawer.close() } else viewModel.navigateBack()
+    }
+    ModalNavigationDrawer(
+        drawerState = drawer, gesturesEnabled = drawer.isOpen,
+        drawerContent = { ConversationDrawer(chat, destination, ::navigate) }
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().imePadding(),
+            containerColor = if (destination == AppTab.CHAT) chatColors().background else MaterialTheme.colorScheme.background,
+            topBar = {
+                if (destination == AppTab.CHAT) {
+                    val colors = chatColors()
+                    val activity by chat.activity.collectAsState()
+                    CenterAlignedTopAppBar(
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                BiAvatar(activity != null, Modifier.size(34.dp))
+                                Text(destination.title, style = MaterialTheme.typography.titleMedium, color = colors.text,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("nav_open")) {
+                            Icon(Icons.Default.Menu, "Open navigation", tint = colors.text)
+                        } },
+                        actions = { IconButton(onClick = { navigate(AppTab.SETTINGS) }) { Icon(Icons.Default.Settings, "Settings", tint = colors.text) } },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+                    )
+                } else TopAppBar(title = { Text(destination.title, style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        if (destination in roots) IconButton(onClick = { scope.launch { drawer.open() } },
+                            modifier = Modifier.testTag("nav_open")) { Icon(Icons.Default.Menu, "Open navigation") }
+                        else IconButton(onClick = viewModel::navigateBack, modifier = Modifier.testTag("navigate_back")) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        }
+                    }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
+            }, snackbarHost = { SnackbarHost(snackbar) }
+        ) { insets ->
+            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
+                when (destination) {
+                    AppTab.CHAT -> ChatScreen(chat, { navigate(AppTab.MODELS) }, { navigate(AppTab.WEB) })
+                    AppTab.MODELS -> ModelsScreen(viewModel)
+                    AppTab.CONNECT -> ConnectScreen(viewModel)
+                    AppTab.SETTINGS -> SettingsScreen(viewModel)
+                    AppTab.OPTIMISE -> AutomaticSetupScreen(viewModel)
+                    AppTab.APPEARANCE -> AppearanceScreen(viewModel)
+                    AppTab.PRIVACY -> PrivacyScreen()
+                    AppTab.ADVANCED -> AdvancedSettingsScreen(viewModel)
+                    AppTab.WEB -> WebSearchSettings(chat)
+                    AppTab.MEMORY -> MemorySettings(chat)
+                    AppTab.TRANSFER -> TransferSettings(chat)
                 }
             }
-        }, snackbarHost = { SnackbarHost(snackbar) }
-    ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) { TabContent(destination, viewModel) }
-    }
-}
-
-@Composable
-fun TabContent(tab: AppTab, viewModel: AiCoreViewModel) {
-    when (tab) {
-        AppTab.MODELS -> ModelsScreen(viewModel)
-        AppTab.CONNECT -> ConnectScreen(viewModel)
-        AppTab.SETTINGS -> SettingsScreen(viewModel)
-        AppTab.OPTIMISE -> AutomaticSetupScreen(viewModel)
-        AppTab.APPEARANCE -> AppearanceScreen(viewModel)
-        AppTab.PRIVACY -> PrivacyScreen()
-        AppTab.ADVANCED -> AdvancedSettingsScreen(viewModel)
+        }
     }
 }
