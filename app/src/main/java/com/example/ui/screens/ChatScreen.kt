@@ -90,8 +90,6 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
                 if (messages.isEmpty() && live == null) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        BiAvatar(false, Modifier.size(72.dp))
-                        Spacer(Modifier.height(16.dp))
                         Text("How can I help?", style = MaterialTheme.typography.headlineMedium, color = colors.text, textAlign = TextAlign.Center)
                         if (!installed) {
                             Spacer(Modifier.height(12.dp))
@@ -120,12 +118,9 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
                 }
             }
             live?.let { info ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BiAvatar(false, Modifier.size(28.dp))
-                    Text(info.phase, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("chat_phase"))
-                }
+                Text(info.phase, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }.testTag("chat_phase"))
             }
             if (state.notice.isNotBlank()) Text(state.notice, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
@@ -179,7 +174,7 @@ private fun ChatTurnRow(message: ChatMessageEntity, live: ChatActivity?, latest:
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp), color = colors.answer,
                 contentColor = colors.text, border = BorderStroke(1.dp, colors.outline)) {
                 Row(Modifier.padding(horizontal = 13.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BiAvatar(false, Modifier.size(28.dp))
+                    BiAvatar(live != null, Modifier.size(28.dp))
                     Column(Modifier.weight(1f).padding(top = 2.dp)) {
                         if (live != null) Text(shown, color = colors.text, style = MaterialTheme.typography.bodyLarge)
                         else SelectionContainer {

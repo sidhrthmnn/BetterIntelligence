@@ -14,9 +14,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -30,7 +28,6 @@ import com.example.chat.ChatViewModel
 import com.example.ui.screens.*
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.chatColors
-import com.example.ui.components.BiAvatar
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AiCoreViewModel by viewModels()
@@ -84,14 +81,10 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
             topBar = {
                 if (destination == AppTab.CHAT) {
                     val colors = chatColors()
-                    val activity by chat.activity.collectAsState()
                     CenterAlignedTopAppBar(
                         title = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                BiAvatar(activity != null, Modifier.size(34.dp))
-                                Text(destination.title, style = MaterialTheme.typography.titleMedium, color = colors.text,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                            Text(destination.title, style = MaterialTheme.typography.titleMedium, color = colors.text,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },
                         navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("nav_open")) {
                             Icon(Icons.Default.Menu, "Open navigation", tint = colors.text)

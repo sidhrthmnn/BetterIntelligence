@@ -56,7 +56,10 @@ class SimpleUiDeviceTest {
                     compose.waitUntil(15_000) { vm.currentTab.value == screen }
                     compose.waitForIdle()
                     compose.onNodeWithTag(tag).assertIsDisplayed()
-                    if (screen == AppTab.CHAT) compose.onNodeWithTag("answer_actions").assertIsDisplayed()
+                    if (screen == AppTab.CHAT) {
+                        compose.onNodeWithTag("answer_actions").assertIsDisplayed()
+                        compose.onAllNodesWithTag("bi_chat_avatar").assertCountEquals(1)
+                    }
                     capture("${theme.lowercase()}-${screen.name.lowercase()}.png")
                 }
             }
