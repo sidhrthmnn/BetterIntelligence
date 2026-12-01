@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -10,7 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chat.ChatViewModel
@@ -26,65 +33,243 @@ internal fun ConversationDrawer(chat: ChatViewModel, selected: AppTab, navigate:
     var rename by remember { mutableStateOf<ConversationEntity?>(null) }
     var delete by remember { mutableStateOf<ConversationEntity?>(null) }
     LaunchedEffect(Unit) { chat.search(query) }
-    ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.widthIn(max = 350.dp)) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item {
-                Text("Better Intelligence", Modifier.padding(start = 12.dp, top = 12.dp, bottom = 10.dp),
-                    style = MaterialTheme.typography.titleLarge)
-                NavigationDrawerItem(label = { Text("New chat") }, selected = false,
-                    icon = { Icon(Icons.Default.Add, null) }, onClick = { chat.open(); navigate(AppTab.CHAT) },
-                    modifier = Modifier.testTag("new_chat"))
-                OutlinedTextField(query, { query = it.take(100); chat.search(query) }, Modifier.fillMaxWidth().padding(6.dp),
-                    placeholder = { Text("Search conversations") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.widthIn(max = 328.dp),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            // Drawer Header: Wordmark + New Chat CTA + Search
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Better Intelligence", style = MaterialTheme.typography.titleLarge)
+                    Text("On-device workspace", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Button(
+                    onClick = { chat.open(); navigate(AppTab.CHAT) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("new_chat"),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                ) {
+                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New chat", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(100); chat.search(query) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    placeholder = { Text("Search conversations", style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                )
             }
-            listOf(Triple(AppTab.MODELS, "Models", Icons.Default.Memory), Triple(AppTab.CONNECT, "Connected apps", Icons.Default.Apps),
-                Triple(AppTab.SETTINGS, "Settings", Icons.Default.Settings)).forEach { (tab, label, icon) ->
-                item { NavigationDrawerItem(label = { Text(label) }, selected = selected == tab,
-                    icon = { Icon(icon, null) }, onClick = { navigate(tab) }, modifier = Modifier.testTag("nav_${tab.name}")) }
-            }
-            item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Scrollable Conversation History
             val saved = conversations.filter { it.saved }.take(24)
             val recent = if (query.isBlank()) conversations.filterNot { it.saved }.take(40) else matches
-            if (query.isBlank() && saved.isNotEmpty()) {
-                item { DrawerHeading("Saved") }
-                items(saved, key = { "saved_${it.id}" }) { item -> ConversationRow(item, item.id == state.conversationId,
-                    { chat.open(item.id); navigate(AppTab.CHAT) }, { chat.save(item.id, !item.saved) }, { rename = item }, { delete = item }) }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+                contentPadding = PaddingValues(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (query.isBlank() && saved.isNotEmpty()) {
+                    item { DrawerHeading("Saved") }
+                    items(saved, key = { "saved_${it.id}" }) { item ->
+                        ConversationRow(
+                            item = item,
+                            selected = item.id == state.conversationId && selected == AppTab.CHAT,
+                            open = { chat.open(item.id); navigate(AppTab.CHAT) },
+                            save = { chat.save(item.id, !item.saved) },
+                            rename = { rename = item },
+                            delete = { delete = item },
+                        )
+                    }
+                }
+                if (recent.isNotEmpty()) {
+                    item { DrawerHeading(if (query.isBlank()) "Recent" else "Search results") }
+                    items(recent, key = { "recent_${it.id}" }) { item ->
+                        ConversationRow(
+                            item = item,
+                            selected = item.id == state.conversationId && selected == AppTab.CHAT,
+                            open = { chat.open(item.id); navigate(AppTab.CHAT) },
+                            save = { chat.save(item.id, !item.saved) },
+                            rename = { rename = item },
+                            delete = { delete = item },
+                        )
+                    }
+                } else if (query.isNotBlank()) {
+                    item { DrawerHeading("No matching conversations") }
+                } else if (saved.isEmpty()) {
+                    item {
+                        Text(
+                            text = "Conversations stay private on this device.",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-            if (recent.isNotEmpty()) item { DrawerHeading(if (query.isBlank()) "Recent" else "Search results") }
-            items(recent, key = { "recent_${it.id}" }) { item -> ConversationRow(item, item.id == state.conversationId,
-                { chat.open(item.id); navigate(AppTab.CHAT) }, { chat.save(item.id, !item.saved) }, { rename = item }, { delete = item }) }
-            if (query.isNotBlank() && recent.isEmpty()) item { DrawerHeading("No matching conversations") }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Pinned Footer Navigation (always visible without scrolling)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                listOf(
+                    Triple(AppTab.MODELS, "Models", Icons.Default.Memory),
+                    Triple(AppTab.CONNECT, "Connected apps", Icons.Default.Apps),
+                    Triple(AppTab.SETTINGS, "Settings", Icons.Default.Settings),
+                ).forEach { (tab, label, icon) ->
+                    DrawerNavRow(
+                        label = label,
+                        icon = icon,
+                        selected = selected == tab,
+                        onClick = { navigate(tab) },
+                        modifier = Modifier.testTag("nav_${tab.name}"),
+                    )
+                }
+            }
         }
     }
+
     rename?.let { item ->
         var title by remember(item) { mutableStateOf(item.title) }
-        AlertDialog(onDismissRequest = { rename = null }, title = { Text("Rename chat") },
+        AlertDialog(
+            onDismissRequest = { rename = null },
+            title = { Text("Rename chat") },
             text = { OutlinedTextField(title, { title = it.take(100) }, label = { Text("Name") }, singleLine = true) },
-            confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { chat.rename(item.id, title); rename = null }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { rename = null }) { Text("Cancel") } })
+            confirmButton = {
+                TextButton(enabled = title.isNotBlank(), onClick = { chat.rename(item.id, title); rename = null }) {
+                    Text("Save")
+                }
+            },
+            dismissButton = { TextButton(onClick = { rename = null }) { Text("Cancel") } },
+        )
     }
-    delete?.let { item -> AlertDialog(onDismissRequest = { delete = null }, title = { Text("Delete chat?") },
-        text = { Text("This removes “${item.title}” and its messages from this device.") },
-        confirmButton = { TextButton(onClick = { chat.delete(item.id); delete = null }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = { delete = null }) { Text("Cancel") } }) }
+    delete?.let { item ->
+        AlertDialog(
+            onDismissRequest = { delete = null },
+            title = { Text("Delete chat?") },
+            text = { Text("This removes “${item.title}” and its messages from this device.") },
+            confirmButton = { TextButton(onClick = { chat.delete(item.id); delete = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { delete = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
-private fun DrawerHeading(text: String) = Text(text, Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp),
-    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun DrawerHeading(text: String) = Text(
+    text = text.uppercase(),
+    modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 4.dp),
+    style = MaterialTheme.typography.labelSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
 
 @Composable
-private fun ConversationRow(item: ConversationEntity, selected: Boolean, open: () -> Unit, save: () -> Unit, rename: () -> Unit, delete: () -> Unit) {
+private fun DrawerNavRow(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)) else null,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConversationRow(
+    item: ConversationEntity,
+    selected: Boolean,
+    open: () -> Unit,
+    save: () -> Unit,
+    rename: () -> Unit,
+    delete: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        NavigationDrawerItem(label = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            selected = selected, onClick = open, modifier = Modifier.weight(1f).testTag("chat_history_${item.id}"))
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Actions for ${item.title}") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(if (item.saved) "Remove from saved" else "Save chat") }, onClick = { menu = false; save() })
-                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; rename() })
-                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; delete() })
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .testTag("chat_history_${item.id}")
+                    .clickable(onClick = open)
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = item.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Actions for ${item.title}",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(if (item.saved) "Remove from saved" else "Save chat") }, onClick = { menu = false; save() })
+                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; rename() })
+                    DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; delete() })
+                }
             }
         }
     }

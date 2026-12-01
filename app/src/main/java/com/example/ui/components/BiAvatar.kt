@@ -54,7 +54,7 @@ fun BiAvatar(answering: Boolean, modifier: Modifier = Modifier) {
             }
         }
     }
-    Box(modifier.size(52.dp).clip(RoundedCornerShape(percent = 23)).testTag("bi_chat_avatar").semantics {
+    Box(modifier.size(34.dp).clip(RoundedCornerShape(percent = 26)).testTag("bi_chat_avatar").semantics {
         contentDescription = "Better Intelligence"
         stateDescription = if (answering) "Looking down while answering" else "Ready"
     }) {

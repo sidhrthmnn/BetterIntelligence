@@ -219,10 +219,18 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     val telemetry: StateFlow<HardwareTelemetry> = repository.engine.telemetry
     private val adaptiveMemory = checkNotNull(repository.engine.adaptiveMemory)
     internal val memoryOptions = adaptiveMemory.options
+    private val _memoryDiagnostics = MutableStateFlow<com.example.engine.MemoryDiagnostics?>(null)
+    internal val memoryDiagnostics: StateFlow<com.example.engine.MemoryDiagnostics?> = _memoryDiagnostics.asStateFlow()
 
-    internal fun saveMemoryOptions(options: com.example.engine.MemoryOptions) = adaptiveMemory.save(options)
+    internal fun saveMemoryOptions(options: com.example.engine.MemoryOptions) {
+        adaptiveMemory.save(options)
+        refreshMemoryDiagnostics()
+    }
     internal suspend fun readMemoryDiagnostics() = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        adaptiveMemory.diagnostics()
+        adaptiveMemory.diagnostics().also { _memoryDiagnostics.value = it }
+    }
+    internal fun refreshMemoryDiagnostics() {
+        viewModelScope.launch { readMemoryDiagnostics() }
     }
     internal fun clearRuntimeCache() = viewModelScope.launch {
         _userMessage.value = try {
@@ -230,6 +238,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
             else "AI is in use. Wait for the current request to finish."
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { "Could not clear the runtime cache." }
+        readMemoryDiagnostics()
     }
 
     val recentIpcLogs: StateFlow<List<IpcLogEntity>> = repository.recentIpcLogs
@@ -404,6 +413,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     fun setAppearance(value: String) { viewModelScope.launch { repository.preferencesRepository.saveAppearance(value) } }
     fun refreshHardwareDiagnostics() {
         repository.analyzeHardware(getApplication())
+        refreshMemoryDiagnostics()
         val profile = repository.hardwareProfile.value
         val ram = profile?.availableRamMb ?: 0L
         val thermal = profile?.thermalStatus ?: "Nominal"
@@ -456,11 +466,18 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
 
     fun unloadActiveModel() {
         if (repository.engine.telemetry.value.isRunning) { _userMessage.value = "Wait for the connected app to finish before unloading its model."; return }
-        viewModelScope.launch(Dispatchers.IO) {
-            try { repository.unloadModel(); _activeTierDecision.value = null }
-            catch (e: Exception) { _userMessage.value = e.message }
+        viewModelScope.launch {
+            try {
+                kotlinx.coroutines.withContext(Dispatchers.IO) { repository.unloadModel() }
+                _activeTierDecision.value = null
+                readMemoryDiagnostics()
+                _userMessage.value = "Unloaded model from RAM. Memory reclaimed."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.value = e.message
+            }
         }
-        _userMessage.value = "Unloaded model from RAM. Memory reclaimed."
     }
 
     fun setQuantizationFilter(filter: String) {

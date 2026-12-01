@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -17,14 +22,27 @@ import com.example.engine.ModelLibrary
 import com.example.engine.ProcessingMode
 import com.example.tasks.*
 import com.example.ui.AiCoreViewModel
+import com.example.ui.components.ChoicePillGroup
 import com.example.ui.components.DetailDisclosure
+import com.example.ui.components.ScreenCard
 
 @Composable
 internal fun CapabilityFilters(selection: String, labels: List<String>, select: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEach { label ->
-            FilterChip(selected = selection == label, onClick = { select(label) }, label = { Text(label) },
-                modifier = Modifier.testTag("capability_filter_$label"))
+            FilterChip(
+                selected = selection == label,
+                onClick = { select(label) },
+                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                shape = RoundedCornerShape(999.dp),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selection == label,
+                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                    selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.testTag("capability_filter_$label")
+            )
         }
     }
 }
@@ -44,9 +62,15 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
     fun name(id: Long?): String? = installed.find { it.id == id }?.let {
         it.name.substringBefore(" · ") + " · " + if (it.filename.endsWith(".litertlm", true)) "LiteRT" else "GGUF"
     }
-    ModalBottomSheet(onDismissRequest = onClose) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             if (type == null) {
                 Text(focus?.name?.substringBefore(" · ") ?: "AI assignments", style = MaterialTheme.typography.headlineSmall)
                 for (item in types) {
@@ -62,26 +86,56 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                         item in TaskModels.text && name(primaryId) != null -> "Text default: ${name(primaryId)}"
                         else -> "Choose a model"
                     }
-                    TextButton(onClick = { selected = item }, modifier = Modifier.fillMaxWidth().testTag("assign_task_${item.name}")) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(item.label, style = MaterialTheme.typography.titleSmall)
-                            Text(listOfNotNull(summary, name(config.fallbackId)?.let { "Fallback: $it" }).joinToString("\n"),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        onClick = { selected = item },
+                        modifier = Modifier.fillMaxWidth().testTag("assign_task_${item.name}"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(item.label, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    listOfNotNull(summary, name(config.fallbackId)?.let { "Fallback: $it" }).joinToString("\n"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
                 if (focus == null) {
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     TaskSwitch("Automatic text fallback", autoFallback) { viewModel.setAutoRamFallback(it) }
-                    if (autoFallback) fallback?.let { Text(it.name, style = MaterialTheme.typography.bodySmall) }
+                    if (autoFallback) {
+                        fallback?.let {
+                            Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             } else {
-                TextButton(onClick = { selected = null }) { Text("All assignments") }
+                TextButton(
+                    onClick = { selected = null },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("All assignments")
+                }
                 Text(type.label, style = MaterialTheme.typography.headlineSmall)
                 val configured = settings.getValue(type)
                 TaskSwitch("Enabled", configured.enabled) { enabled -> viewModel.updateTaskSettings(type) { it.copy(enabled = enabled) } }
                 if (type == TaskType.SPEECH_GENERATION) {
-                    Text("Uses an installed Android voice that works offline.", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Uses an installed Android voice that works offline.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
                     val ids = installed.filter { type in TaskModels.capabilities(it) }.map { it.id }
                     fun primary(id: Long?) = name(id) ?: if (id != null) "Model missing" else if (type in TaskModels.text) "Text default" else "No preference"
@@ -93,14 +147,24 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                     OptionMenu("Fallback model", configured.fallbackId, listOf<Long?>(null) + ids.filter { it != configured.primaryId }, ::backup) { id ->
                         viewModel.updateTaskSettings(type) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
                     }
-                    if (focus?.id in ids) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val id = focus?.id
-                        Button(enabled = id != configured.primaryId, onClick = {
-                            viewModel.updateTaskSettings(type) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
-                        }) { Text("Set as primary") }
-                        OutlinedButton(enabled = id != configured.primaryId && id != configured.fallbackId, onClick = {
-                            viewModel.updateTaskSettings(type) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
-                        }) { Text("Set as fallback") }
+                    if (focus?.id in ids) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val id = focus?.id
+                            Button(
+                                enabled = id != configured.primaryId,
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = {
+                                    viewModel.updateTaskSettings(type) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
+                                }
+                            ) { Text("Set as primary") }
+                            OutlinedButton(
+                                enabled = id != configured.primaryId && id != configured.fallbackId,
+                                shape = RoundedCornerShape(12.dp),
+                                onClick = {
+                                    viewModel.updateTaskSettings(type) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
+                                }
+                            ) { Text("Set as fallback") }
+                        }
                     }
                     val backends = if (type in TaskModels.text) buildList {
                         add(ProcessingMode.AUTO); add(ProcessingMode.CPU)
@@ -110,8 +174,10 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                     OptionMenu("Processor", configured.backend, backends, { it.title }) { backend ->
                         viewModel.updateTaskSettings(type) { it.copy(backend = backend) }
                     }
-                    if (type != TaskType.EMBEDDINGS) OptionMenu("Quality", configured.quality, TaskQuality.entries, { it.label }) { quality ->
-                        viewModel.updateTaskSettings(type) { it.copy(quality = quality) }
+                    if (type != TaskType.EMBEDDINGS) {
+                        OptionMenu("Quality", configured.quality, TaskQuality.entries, { it.label }) { quality ->
+                            viewModel.updateTaskSettings(type) { it.copy(quality = quality) }
+                        }
                     }
                 }
             }
@@ -129,11 +195,19 @@ internal fun TaskResourceSettings(viewModel: AiCoreViewModel) {
         TaskSwitch("Pause intensive tasks in Battery Saver", policy.respectBatterySaver) {
             viewModel.setTaskResourcePolicy(policy.copy(respectBatterySaver = it))
         }
-        OptionMenu("Model memory limit", policy.maxMemoryMb, listOf(0, 1024, 2048, 3072, 4096, 6144, 8192),
-            { if (it == 0) "Automatic" else ModelPresentation.size(it.toLong()) }) {
+        OptionMenu(
+            "Model memory limit",
+            policy.maxMemoryMb,
+            listOf(0, 1024, 2048, 3072, 4096, 6144, 8192),
+            { if (it == 0) "Automatic" else ModelPresentation.size(it.toLong()) }
+        ) {
             viewModel.setTaskResourcePolicy(policy.copy(maxMemoryMb = it))
         }
-        Text("Android’s memory and thermal limits still apply.", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Android’s memory and thermal limits still apply.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -142,18 +216,24 @@ internal fun DownloadRequests(viewModel: AiCoreViewModel, models: List<ModelEnti
     val requests by viewModel.modelDownloadApprovals.collectAsState()
     val approvedApps by viewModel.clientPolicies.collectAsState()
     val modelMap = models.associateBy { it.id }
-    val fresh = requests.filter { approvedApps.any { app -> app.packageName == it.packageName && app.isWhitelisted && !app.isBlocked } &&
-        modelMap[it.modelId]?.isInstalled == false }
+    val fresh = requests.filter {
+        approvedApps.any { app -> app.packageName == it.packageName && app.isWhitelisted && !app.isBlocked } &&
+            modelMap[it.modelId]?.isInstalled == false
+    }
     if (fresh.isEmpty()) return
     DetailDisclosure("Requested downloads", "${fresh.size} awaiting your approval") {
         fresh.forEach { request ->
             val model = modelMap.getValue(request.modelId)
             val caller = approvedApps.first { it.packageName == request.packageName }
-            Text("${caller.appName} requested ${model.name}", style = MaterialTheme.typography.bodyMedium)
-            Text("${ModelPresentation.size(model.fileSizeMb)} download", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { viewModel.reviewRequestedDownload(request, true) }) { Text("Download") }
-                TextButton(onClick = { viewModel.reviewRequestedDownload(request, false) }) { Text("Dismiss") }
+            ScreenCard {
+                Text("${caller.appName} requested ${model.name}", style = MaterialTheme.typography.bodyMedium)
+                Text("${ModelPresentation.size(model.fileSizeMb)} download", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { viewModel.reviewRequestedDownload(request, true) }, shape = RoundedCornerShape(10.dp)) {
+                        Text("Download")
+                    }
+                    TextButton(onClick = { viewModel.reviewRequestedDownload(request, false) }) { Text("Dismiss") }
+                }
             }
         }
     }
@@ -166,7 +246,12 @@ internal fun SmartModelCollection(viewModel: AiCoreViewModel, models: List<Model
     var tier by rememberSaveable { mutableStateOf("Balanced") }
     var confirm by remember { mutableStateOf<Triple<ModelEntity, ModelEntity?, Long>?>(null) }
     DetailDisclosure("Smart Setup", "Review an AI collection for this device") {
-        OptionMenu("Collection", tier, listOf("Essential", "Balanced", "Advanced"), { it }, { tier = it })
+        ChoicePillGroup(
+            items = listOf("Essential", "Balanced", "Advanced"),
+            selected = tier,
+            label = { it },
+            onSelect = { tier = it }
+        )
         val memory = hardware?.takeIf { !it.isLowMemory }?.safeModelRamLimitMb ?: 0
         val cap = resources.maxMemoryMb.toLong().takeIf { it > 0 } ?: Long.MAX_VALUE
         val candidates = models.filter {
@@ -195,27 +280,55 @@ internal fun SmartModelCollection(viewModel: AiCoreViewModel, models: List<Model
             else -> mediaChoices.find { TaskType.AUDIO_UNDERSTANDING in TaskModels.capabilities(it) }
                 ?: mediaChoices.minByOrNull { it.fileSizeMb }
         }
-        if (text == null) Text("No model fits the available memory.", style = MaterialTheme.typography.bodySmall)
-        else {
-            Text("Text · ${text.name.substringBefore(" · ")}", style = MaterialTheme.typography.bodyMedium)
-            media?.let { Text("Media · ${it.name.substringBefore(" · ")}", style = MaterialTheme.typography.bodyMedium) }
-            val size = listOfNotNull(text, media).distinctBy { it.id }.filterNot { it.isInstalled }.sumOf { it.fileSizeMb }
-            val fits = size == 0L || size + 128 <= (hardware?.internalStorageFreeGb ?: 0f) * 1024
-            Text(if (size == 0L) "Already installed" else "${ModelPresentation.size(size)} total download",
-                style = MaterialTheme.typography.bodySmall)
-            if (!fits) Text("Free storage or choose a smaller collection.", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { confirm = Triple(text, media, size) }, enabled = fits,
-                modifier = Modifier.testTag("smart_setup_review")) { Text("Review setup") }
+        if (text == null) {
+            Text("No model fits the available memory.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Text · ${text.name.substringBefore(" · ")}", style = MaterialTheme.typography.bodyMedium)
+                    media?.let { Text("Media · ${it.name.substringBefore(" · ")}", style = MaterialTheme.typography.bodyMedium) }
+                    val size = listOfNotNull(text, media).distinctBy { it.id }.filterNot { it.isInstalled }.sumOf { it.fileSizeMb }
+                    val fits = size == 0L || size + 128 <= (hardware?.internalStorageFreeGb ?: 0f) * 1024
+                    Text(
+                        if (size == 0L) "Already installed" else "${ModelPresentation.size(size)} total download",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!fits) {
+                        Text("Free storage or choose a smaller collection.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Button(
+                        onClick = { confirm = Triple(text, media, size) },
+                        enabled = fits,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.padding(top = 4.dp).testTag("smart_setup_review")
+                    ) { Text("Review setup") }
+                }
+            }
         }
     }
+
     confirm?.let { (text, media, size) ->
-        AlertDialog(onDismissRequest = { confirm = null }, title = { Text("Apply this AI setup?") },
-            text = { Text(listOfNotNull(text, media).distinctBy { it.id }.joinToString("\n") { it.name } +
-                if (size > 0) "\n\n${ModelPresentation.size(size)} will download using your network settings." else "") },
-            confirmButton = { TextButton(onClick = { confirm = null; viewModel.applyCapabilityCollection(text, media, size) }) {
-                Text(if (size > 0) "Approve downloads" else "Apply")
-            } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Apply this AI setup?") },
+            text = {
+                Text(
+                    listOfNotNull(text, media).distinctBy { it.id }.joinToString("\n") { it.name } +
+                        if (size > 0) "\n\n${ModelPresentation.size(size)} will download using your network settings." else ""
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirm = null; viewModel.applyCapabilityCollection(text, media, size) }) {
+                    Text(if (size > 0) "Approve downloads" else "Apply")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
+        )
     }
 }
 

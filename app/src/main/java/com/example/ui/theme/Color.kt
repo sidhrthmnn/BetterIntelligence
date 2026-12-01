@@ -2,10 +2,10 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Brain icon palette: violet, cyan, rose and warm yellow.
-val BrandIndigo = Color(0xFF7959DE)
-val BrandIndigoLight = Color(0xFFB9A5FF)
-val BrandIndigoDark = Color(0xFF5B3DB5)
+// Editorial primary accent and semantic status tones
+val BrandIndigo = Color(0xFF6D4CE6)
+val BrandIndigoLight = Color(0xFFA98BFF)
+val BrandIndigoDark = Color(0xFF5334C7)
 
 val BrandSky = Color(0xFF006875)
 val BrandPink = Color(0xFFFFAAD4)
@@ -13,29 +13,36 @@ val BrandYellow = Color(0xFFFFE779)
 val BrandCyan = Color(0xFF35CFE3)
 val BrandEmerald = Color(0xFF10B981)
 val BrandAmber = Color(0xFFD69B00)
-val BrandRose = Color(0xFFF43F5E)
+val BrandRose = Color(0xFFE54865)
 
-// Navy surfaces echo the launcher background.
-val SlateDarkBg = Color(0xFF090D20)
-val SlateDarkSurface = Color(0xFF11172E)
-val SlateDarkCard = Color(0xFF1A2140)
-val SlateDarkCardElevated = Color(0xFF252D50)
-val SlateDarkBorder = Color(0xFF363E60)
-val SlateDarkBorderLight = Color(0xFF454E73)
-val SlateDarkTextPrimary = Color(0xFFF7F8FF)
-val SlateDarkTextSecondary = Color(0xFFBAC2E0)
-val SlateDarkTextMuted = Color(0xFF8B96BA)
+// Dark obsidian surfaces
+val SlateDarkBg = Color(0xFF0E0E12)
+val SlateDarkSurface = Color(0xFF15151B)
+val SlateDarkCard = Color(0xFF1C1C24)
+val SlateDarkCardElevated = Color(0xFF24242E)
+val SlateDarkBorder = Color(0xFF282834)
+val SlateDarkBorderLight = Color(0xFF393947)
+val SlateDarkTextPrimary = Color(0xFFF4F3F7)
+val SlateDarkTextSecondary = Color(0xFFC8C5D4)
+val SlateDarkTextMuted = Color(0xFF9E9BAB)
 
-// Light surfaces retain the same violet and cyan identity.
-val SlateLightBg = Color(0xFFF7F8FF)
+// Warm editorial light surfaces
+val SlateLightBg = Color(0xFFFAF9F7)
 val SlateLightSurface = Color(0xFFFFFFFF)
-val SlateLightCard = Color(0xFFEDF0FC)
-val SlateLightCardElevated = Color(0xFFDFE5F7)
-val SlateLightBorder = Color(0xFFDFE5F7)
-val SlateLightBorderDark = Color(0xFFC4CBE3)
-val SlateLightTextPrimary = Color(0xFF161D38)
-val SlateLightTextSecondary = Color(0xFF4D5878)
-val SlateLightTextMuted = Color(0xFF647096)
+val SlateLightCard = Color(0xFFF5F3EF)
+val SlateLightCardElevated = Color(0xFFF0EDE8)
+val SlateLightBorder = Color(0xFFE6E2DA)
+val SlateLightBorderDark = Color(0xFFD4CEC3)
+val SlateLightTextPrimary = Color(0xFF16151C)
+val SlateLightTextSecondary = Color(0xFF474352)
+val SlateLightTextMuted = Color(0xFF615D6B)
+
+// AMOLED true black surfaces
+val AmoledBg = Color(0xFF000000)
+val AmoledSurface = Color(0xFF0A0A0E)
+val AmoledCard = Color(0xFF121218)
+val AmoledCardElevated = Color(0xFF1A1A22)
+val AmoledBorder = Color(0xFF20202A)
 
 // Compatibility aliases
 val MonoBlack = Color(0xFF000000)
@@ -58,6 +65,6 @@ val DarkBorder = SlateDarkBorder
 val TextPrimary = SlateDarkTextPrimary
 val TextSecondary = SlateDarkTextSecondary
 val TextMuted = SlateDarkTextMuted
-val CodeBlockBg = Color(0xFF0D1229)
+val CodeBlockBg = Color(0xFF121218)
 
 

@@ -131,29 +131,75 @@ fun MarkdownText(text: String, sourceIds: Set<Int> = emptySet(), collapseSoftLin
         blocks.forEach { block -> when (block) {
             is MarkdownBlock.Heading -> prose(block.text, block.level)
             is MarkdownBlock.Paragraph -> prose(block.text)
-            is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth()) {
-                Text("│", color = MaterialTheme.colorScheme.outline); Spacer(Modifier.width(12.dp)); Box(Modifier.weight(1f)) { prose(block.text) }
+            is MarkdownBlock.Quote -> Row(
+                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .heightIn(min = 20.dp)
+                        .background(accentColor.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) { prose(block.text) }
             }
             is MarkdownBlock.ListEntry -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(block.marker, color = bulletColor, style = MaterialTheme.typography.bodyLarge)
                 Box(Modifier.weight(1f)) { prose(block.text) }
             }
-            is MarkdownBlock.Code -> Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.medium) {
+            is MarkdownBlock.Code -> Surface(
+                Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
                 Column {
-                    TextButton(onClick = { context.getSystemService(android.content.ClipboardManager::class.java)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("Code", block.text)) },
-                        modifier = Modifier.align(Alignment.End)) { Text("Copy code") }
-                    Text(block.text, Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Code",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                context.getSystemService(android.content.ClipboardManager::class.java)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("Code", block.text))
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("Copy code", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    Text(
+                        block.text,
+                        Modifier.horizontalScroll(rememberScrollState()).padding(14.dp),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = textColor,
+                    )
                 }
             }
-            is MarkdownBlock.Table -> Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                block.rows.forEachIndexed { index, row ->
-                    Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.background)) {
-                        row.forEach { cell -> Box(Modifier.width(168.dp).padding(12.dp)) { prose(cell) } }
+            is MarkdownBlock.Table -> Surface(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    block.rows.forEachIndexed { index, row ->
+                        Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent)) {
+                            row.forEach { cell -> Box(Modifier.width(168.dp).padding(12.dp)) { prose(cell) } }
+                        }
+                        if (index < block.rows.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    HorizontalDivider()
                 }
             }
         } }

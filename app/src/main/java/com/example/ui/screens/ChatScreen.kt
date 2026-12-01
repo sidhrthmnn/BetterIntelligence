@@ -8,17 +8,18 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,16 +33,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,50 +96,127 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
         Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(horizontal = 16.dp)) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (messages.isEmpty() && live == null) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text("How can I help?", style = MaterialTheme.typography.headlineMedium, color = colors.text, textAlign = TextAlign.Center)
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = "How can I help?",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = colors.text,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Private answers, documents, and vision on this device.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.secondary,
+                            textAlign = TextAlign.Center,
+                        )
                         if (!installed) {
-                            Spacer(Modifier.height(12.dp))
-                            Text("Download an AI model to start chatting on this device.", textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(8.dp))
-                            Button(onClick = chooseModel) { Text("Choose a model") }
+                            Spacer(Modifier.height(16.dp))
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "Download an AI model to start chatting locally.",
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Button(onClick = chooseModel, shape = RoundedCornerShape(12.dp)) {
+                                        Text("Choose a model")
+                                    }
+                                }
+                            }
                         }
                     }
                 } else {
-                    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("chat_messages"),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.Bottom) {
+                    LazyColumn(
+                        state = list,
+                        reverseLayout = true,
+                        modifier = Modifier.fillMaxSize().testTag("chat_messages"),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.Bottom,
+                    ) {
                         items(messages.asReversed(), key = { it.id }) { message ->
                             val latest = message.id == latestMessageId && live == null
                             val previousAttachment = latest && messages.dropLast(1).lastOrNull()?.content?.contains("\n\nAttachment •") == true
-                            ChatTurnRow(message, live?.takeIf { it.messageId == message.id }, latest && !previousAttachment, webEnabled, live == null,
-                                modifier = Modifier.padding(top = if (message.id == firstMessageId) 0.dp else 14.dp),
-                                edit = { chat.edit(message) }, regenerate = { chat.regenerate(message) }, continueAnswer = chat::continueAnswer,
-                                speak = if (speechService) speak else null)
+                            ChatTurnRow(
+                                message = message,
+                                live = live?.takeIf { it.messageId == message.id },
+                                latest = latest && !previousAttachment,
+                                web = webEnabled,
+                                canEdit = live == null,
+                                modifier = Modifier.padding(top = if (message.id == firstMessageId) 0.dp else 18.dp),
+                                edit = { chat.edit(message) },
+                                regenerate = { chat.regenerate(message) },
+                                continueAnswer = chat::continueAnswer,
+                                speak = if (speechService) speak else null,
+                            )
                         }
                     }
-                    if (awayFromLatest) SmallFloatingActionButton(onClick = { scope.launch { list.scrollToItem(0) } },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).testTag("chat_latest")) {
-                        Icon(Icons.Default.KeyboardArrowDown, "Jump to latest")
+                    if (awayFromLatest) {
+                        SmallFloatingActionButton(
+                            onClick = { scope.launch { list.scrollToItem(0) } },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = colors.text,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).testTag("chat_latest"),
+                        ) {
+                            Icon(Icons.Default.KeyboardArrowDown, "Jump to latest")
+                        }
                     }
                 }
             }
             live?.let { info ->
-                Text(info.phase, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite }.testTag("chat_phase"))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("chat_phase"),
+                ) {
+                    Text(
+                        text = info.phase,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.secondary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
             }
-            if (state.notice.isNotBlank()) Text(state.notice, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            if (state.notice.isNotBlank()) {
+                Text(
+                    text = state.notice,
+                    color = colors.secondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             if (messages.isEmpty() && !keyboardOpen && live == null && state.attachment == null && state.editing == null) {
-                ChatShortcuts(installed, onWrite = { chat.updateDraft("Help me write ") }, onResearch = {
-                    if (!webEnabled) openWebSettings() else { chat.mode(ChatMode.WEB); chat.updateDraft("Research ") }
-                }, onSummarise = { chat.updateDraft("Summarise this document."); picker.launch(documents.toTypedArray()) })
+                ChatShortcuts(
+                    canGenerate = installed,
+                    onWrite = { chat.updateDraft("Help me write ") },
+                    onResearch = { if (!webEnabled) openWebSettings() else { chat.mode(ChatMode.WEB); chat.updateDraft("Research ") } },
+                    onSummarise = { chat.updateDraft("Summarise this document."); picker.launch(documents.toTypedArray()) },
+                )
             }
-            ChatInput(state, live != null, vision, webEnabled, chat, openWebSettings,
+            ChatInput(
+                state = state,
+                busy = live != null,
+                vision = vision,
+                web = webEnabled,
+                chat = chat,
+                openWebSettings = openWebSettings,
                 attachDocument = { picker.launch(documents.toTypedArray()) },
-                attachImage = { picker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }) {
+                attachImage = { picker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
+            ) {
                 focus.clearFocus()
                 followSend = true
                 chat.send()
@@ -147,8 +226,18 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
 }
 
 @Composable
-private fun ChatTurnRow(message: ChatMessageEntity, live: ChatActivity?, latest: Boolean, web: Boolean,
-    canEdit: Boolean, modifier: Modifier, edit: () -> Unit, regenerate: () -> Unit, continueAnswer: () -> Unit, speak: ((String) -> Unit)?) {
+private fun ChatTurnRow(
+    message: ChatMessageEntity,
+    live: ChatActivity?,
+    latest: Boolean,
+    web: Boolean,
+    canEdit: Boolean,
+    modifier: Modifier,
+    edit: () -> Unit,
+    regenerate: () -> Unit,
+    continueAnswer: () -> Unit,
+    speak: ((String) -> Unit)?,
+) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val user = message.role == "user"
@@ -156,16 +245,34 @@ private fun ChatTurnRow(message: ChatMessageEntity, live: ChatActivity?, latest:
     val colors = chatColors()
     if (shown.isBlank()) return
     var actions by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().testTag(if (user) "chat_user_message" else "chat_assistant_message"),
-        horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+
+    Column(
+        modifier = modifier.fillMaxWidth().testTag(if (user) "chat_user_message" else "chat_assistant_message"),
+        horizontalAlignment = if (user) Alignment.End else Alignment.Start,
+    ) {
         if (user) {
-            Box(Modifier.fillMaxWidth(.82f)) {
-                val shape = RoundedCornerShape(21.dp)
-                Text(shown, Modifier.fillMaxWidth().clip(shape).background(Brush.horizontalGradient(
-                    listOf(colors.questionStart, colors.questionEnd)), shape).combinedClickable(
-                    onClick = {}, onLongClick = if (canEdit && !shown.contains("\n\nAttachment •")) ({ actions = true }) else null,
-                    onLongClickLabel = "Edit message"
-                ).padding(horizontal = 16.dp, vertical = 12.dp), color = colors.text, style = MaterialTheme.typography.bodyLarge)
+            Box(Modifier.widthIn(max = 312.dp)) {
+                val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+                Surface(
+                    shape = shape,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(Brush.horizontalGradient(listOf(colors.questionStart, colors.questionEnd)), shape)
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = if (canEdit && !shown.contains("\n\nAttachment •")) ({ actions = true }) else null,
+                            onLongClickLabel = "Edit message",
+                        ),
+                ) {
+                    Text(
+                        text = shown,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                        color = colors.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
                 DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
                     DropdownMenuItem(text = { Text("Edit message") }, onClick = { actions = false; edit() })
                     DropdownMenuItem(text = { Text("Copy message") }, onClick = { actions = false; copyAnswer(context, shown) })
@@ -178,62 +285,100 @@ private fun ChatTurnRow(message: ChatMessageEntity, live: ChatActivity?, latest:
             var showImage by rememberSaveable { mutableStateOf(false) }
             var showReport by rememberSaveable { mutableStateOf(false) }
             val image = sources.firstOrNull { it.imageUrl.isNotBlank() }
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp), color = colors.answer,
-                contentColor = colors.text, border = BorderStroke(1.dp, colors.outline)) {
-                Row(Modifier.padding(horizontal = 13.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BiAvatar(live != null, Modifier.size(28.dp))
-                    Column(Modifier.weight(1f).padding(top = 2.dp)) {
-                        if (live != null) Text(shown, color = colors.text, style = MaterialTheme.typography.bodyLarge)
-                        else SelectionContainer {
-                            MarkdownText(shown, sources.map { it.id }.toSet(), onCitation = { selected = it }, textColor = colors.text,
-                                accentColor = colors.accent, bulletColor = colors.accent)
+
+            // Frameless editorial assistant block
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BiAvatar(live != null, Modifier.size(30.dp))
+                    Text(
+                        text = "Better Intelligence",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.text,
+                    )
+                    if (live != null) {
+                        Text(
+                            text = live.phase,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(start = 2.dp)) {
+                    if (live != null) {
+                        Text(shown, color = colors.text, style = MaterialTheme.typography.bodyLarge)
+                    } else {
+                        SelectionContainer {
+                            MarkdownText(
+                                text = shown,
+                                sourceIds = sources.map { it.id }.toSet(),
+                                onCitation = { selected = it },
+                                textColor = colors.text,
+                                accentColor = colors.accent,
+                                bulletColor = colors.accent,
+                            )
                         }
-                        if (live == null) {
-                            SourceReferences(sources, selected) { selected = null }
-                            if (web && image != null) {
-                                if (showImage) SourceImageCard(image, true) { runCatching { uri.openUri(image.url) } }
-                                else TextButton(onClick = { showImage = true }) { Text("Show source image", color = colors.accent) }
+                    }
+                    if (live == null) {
+                        SourceReferences(sources, selected) { selected = null }
+                        if (web && image != null) {
+                            if (showImage) SourceImageCard(image, true) { runCatching { uri.openUri(image.url) } }
+                            else TextButton(onClick = { showImage = true }, contentPadding = PaddingValues(0.dp)) {
+                                Text("Show source image", color = colors.accent)
                             }
-                            if (latest && message.messageState in setOf("STOPPED", "LENGTH_LIMIT") && message.groundingStatus == "LOCAL") {
-                                TextButton(onClick = continueAnswer) { Text("Continue", color = colors.accent) }
+                        }
+                        if (latest && message.messageState in setOf("STOPPED", "LENGTH_LIMIT") && message.groundingStatus == "LOCAL") {
+                            TextButton(onClick = continueAnswer, contentPadding = PaddingValues(0.dp)) {
+                                Text("Continue", color = colors.accent)
                             }
                         }
                     }
                 }
             }
-            if (live == null) Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                val attribution = when (message.groundingStatus) {
-                    "IMPORTED_SOURCES" -> "Sources from Neuron export"
-                    "EVIDENCE_CITED", "SOURCE_EXCERPTS" -> "Web sources checked"
-                    "PARTIALLY_SUPPORTED", "SOURCES_ONLY" -> "Limited web evidence"
-                    "WEB_UNAVAILABLE", "LOCAL_UNVERIFIED" -> "Web search incomplete"
-                    "LOCAL" -> if (message.modelName.isNotBlank()) "On-device answer" else ""
-                    else -> ""
-                }
-                Text(attribution, color = colors.secondary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                Box {
-                    IconButton(onClick = { actions = true }, modifier = Modifier.testTag("answer_actions")) {
-                        Icon(Icons.Default.MoreHoriz, "Answer actions", Modifier.size(20.dp), tint = colors.secondary)
+            if (live == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 2.dp, top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val attribution = when (message.groundingStatus) {
+                        "IMPORTED_SOURCES" -> "Sources from Neuron export"
+                        "EVIDENCE_CITED", "SOURCE_EXCERPTS" -> "Web sources checked"
+                        "PARTIALLY_SUPPORTED", "SOURCES_ONLY" -> "Limited web evidence"
+                        "WEB_UNAVAILABLE", "LOCAL_UNVERIFIED" -> "Web search incomplete"
+                        "LOCAL" -> if (message.modelName.isNotBlank()) "On-device answer" else ""
+                        else -> ""
                     }
-                    DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
-                        DropdownMenuItem(text = { Text("Copy answer") }, onClick = { actions = false; copyAnswer(context, shown) })
-                        DropdownMenuItem(text = { Text("Share answer") }, onClick = {
-                            actions = false
-                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT, shown), "Share answer"))
-                        })
-                        if (speak != null) DropdownMenuItem(text = { Text("Read aloud") }, onClick = { actions = false; speak(shown) })
-                        if (latest) DropdownMenuItem(text = { Text("Regenerate") }, onClick = { actions = false; regenerate() })
-                        if (reportForm != null && message.messageState != "ERROR") DropdownMenuItem(
-                            text = { Text("Report response") }, onClick = { actions = false; showReport = true }
-                        )
+                    Text(attribution, color = colors.secondary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { copyAnswer(context, shown) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.ContentCopy, "Copy answer", Modifier.size(16.dp), tint = colors.secondary)
+                    }
+                    Box {
+                        IconButton(onClick = { actions = true }, modifier = Modifier.size(34.dp).testTag("answer_actions")) {
+                            Icon(Icons.Default.MoreHoriz, "Answer actions", Modifier.size(19.dp), tint = colors.secondary)
+                        }
+                        DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
+                            DropdownMenuItem(text = { Text("Copy answer") }, onClick = { actions = false; copyAnswer(context, shown) })
+                            DropdownMenuItem(text = { Text("Share answer") }, onClick = {
+                                actions = false
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_TEXT, shown), "Share answer"))
+                            })
+                            if (speak != null) DropdownMenuItem(text = { Text("Read aloud") }, onClick = { actions = false; speak(shown) })
+                            if (latest) DropdownMenuItem(text = { Text("Regenerate") }, onClick = { actions = false; regenerate() })
+                            if (reportForm != null && message.messageState != "ERROR") {
+                                DropdownMenuItem(text = { Text("Report response") }, onClick = { actions = false; showReport = true })
+                            }
+                        }
                     }
                 }
             }
             if (showReport && reportForm != null) ReportResponseForm(reportForm) { showReport = false }
         }
     }
-
 }
 
 private object LocalTextSpeechSupport {
@@ -246,14 +391,25 @@ private fun copyAnswer(context: Context, value: String) = context.getSystemServi
 @Composable
 private fun ChatShortcuts(canGenerate: Boolean, onWrite: () -> Unit, onResearch: () -> Unit, onSummarise: () -> Unit) {
     val colors = chatColors()
-    FlowRow(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         @Composable fun chip(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
-            AssistChip(onClick = onClick, enabled = enabled, label = { Text(label, maxLines = 1) },
-                leadingIcon = { Icon(icon, null, Modifier.size(17.dp)) }, shape = CircleShape,
-                colors = AssistChipDefaults.assistChipColors(containerColor = colors.control, labelColor = colors.text,
-                    leadingIconContentColor = colors.accent),
-                border = AssistChipDefaults.assistChipBorder(enabled, borderColor = colors.outline))
+            AssistChip(
+                onClick = onClick,
+                enabled = enabled,
+                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) },
+                leadingIcon = { Icon(icon, null, Modifier.size(16.dp)) },
+                shape = CircleShape,
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = colors.control,
+                    labelColor = colors.text,
+                    leadingIconContentColor = colors.accent,
+                ),
+                border = AssistChipDefaults.assistChipBorder(enabled, borderColor = colors.outline),
+            )
         }
         chip("Help me write", Icons.Default.Edit, canGenerate, onWrite)
         chip("Research", Icons.Default.Search, onClick = onResearch)
@@ -262,79 +418,202 @@ private fun ChatShortcuts(canGenerate: Boolean, onWrite: () -> Unit, onResearch:
 }
 
 @Composable
-private fun ChatInput(state: ChatComposerState, busy: Boolean, vision: Boolean, web: Boolean, chat: ChatViewModel,
-    openWebSettings: () -> Unit, attachDocument: () -> Unit, attachImage: () -> Unit, send: () -> Unit) {
+private fun ChatInput(
+    state: ChatComposerState,
+    busy: Boolean,
+    vision: Boolean,
+    web: Boolean,
+    chat: ChatViewModel,
+    openWebSettings: () -> Unit,
+    attachDocument: () -> Unit,
+    attachImage: () -> Unit,
+    send: () -> Unit,
+) {
     val colors = chatColors()
     var modeMenu by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
-    val voice = rememberOfflineVoice(chat::notice) { text -> chat.updateDraft(listOf(state.draft.trimEnd(), text).filter(String::isNotBlank).joinToString(" ")) }
-    if (state.editing != null) Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Editing message", Modifier.weight(1f).padding(start = 9.dp), style = MaterialTheme.typography.labelMedium)
-        TextButton(onClick = chat::cancelEdit) { Text("Cancel") }
+    val voice = rememberOfflineVoice(chat::notice) { text ->
+        chat.updateDraft(listOf(state.draft.trimEnd(), text).filter(String::isNotBlank).joinToString(" "))
     }
-    state.attachment?.let { attachment ->
-        InputChip(selected = true, onClick = { preview = true },
-            label = { Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis) })
-    }
-    if (state.readingAttachment) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (state.mode != ChatMode.AUTO || state.attachment != null) Text(
-        if (state.attachment != null) "Local only" else state.mode.label,
-        Modifier.padding(start = 10.dp, bottom = 3.dp), color = colors.secondary, style = MaterialTheme.typography.labelSmall
-    )
 
     val enabled = busy || !state.readingAttachment && (state.draft.isNotBlank() || state.attachment != null)
-    Surface(color = colors.control, shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, colors.outline),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("chat_composer")) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 1.dp), verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.padding(bottom = 5.dp)) {
-                IconButton(onClick = { modeMenu = true }, enabled = !busy && !state.readingAttachment,
-                    modifier = Modifier.size(44.dp).background(colors.plus, CircleShape).testTag("chat_mode")) {
-                    Icon(Icons.Default.Add, "Attachments and tools", Modifier.size(23.dp), tint = colors.text)
-                }
-                DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-                    if (vision) DropdownMenuItem(text = { Text("Attach image") }, onClick = { modeMenu = false; attachImage() })
-                    DropdownMenuItem(text = { Text("Attach document") }, onClick = { modeMenu = false; attachDocument() })
-                    HorizontalDivider()
-                    ChatMode.entries.forEach { item ->
-                        DropdownMenuItem(enabled = state.attachment == null, text = { Text(item.label) }, leadingIcon = {
-                            if (item == state.mode) Icon(Icons.Default.Check, "Selected", tint = colors.accent)
-                        }, onClick = {
-                            modeMenu = false
-                            if (!web && item in setOf(ChatMode.WEB, ChatMode.DEEP)) openWebSettings() else chat.mode(item)
-                        })
+
+    Surface(
+        color = colors.control,
+        shape = RoundedCornerShape(26.dp),
+        border = BorderStroke(1.dp, colors.outline),
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("chat_composer"),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+            if (state.editing != null || state.attachment != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.editing != null) {
+                        Text("Editing message", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.accent)
+                        TextButton(onClick = chat::cancelEdit, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Cancel")
+                        }
+                    }
+                    state.attachment?.let { attachment ->
+                        InputChip(
+                            selected = true,
+                            onClick = { preview = true },
+                            label = { Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
                     }
                 }
             }
-            TextField(value = state.draft, onValueChange = chat::updateDraft, placeholder = {
-                Text("Message Better Intelligence…", color = colors.secondary, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }, enabled = !busy, textStyle = MaterialTheme.typography.bodyLarge, maxLines = 5,
-                modifier = Modifier.weight(1f).testTag("chat_input"),
-                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent, focusedTextColor = colors.text, unfocusedTextColor = colors.text,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent, cursorColor = colors.accent))
-            if (voice.available) IconButton(onClick = voice.toggle, enabled = !busy, modifier = Modifier.padding(bottom = 5.dp).size(42.dp)) {
-                Icon(if (voice.listening) Icons.Default.Stop else Icons.Default.Mic, if (voice.listening) "Stop listening" else "Dictate on device", tint = colors.text)
+            if (state.readingAttachment) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp))
             }
-            IconButton(onClick = if (busy) chat::stop else send,
-                modifier = Modifier.padding(bottom = 5.dp).size(44.dp).clip(CircleShape).background(Brush.verticalGradient(
-                    listOf(colors.sendStart, colors.sendEnd))).testTag("chat_send"), enabled = enabled) {
-                Icon(if (busy) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                    if (busy) "Stop response" else "Send message", tint = Color.White.copy(alpha = if (enabled) 1f else .63f))
+
+            TextField(
+                value = state.draft,
+                onValueChange = chat::updateDraft,
+                placeholder = {
+                    Text(
+                        "Message Better Intelligence…",
+                        color = colors.secondary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                enabled = !busy,
+                textStyle = MaterialTheme.typography.bodyLarge,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth().testTag("chat_input"),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedTextColor = colors.text,
+                    unfocusedTextColor = colors.text,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    cursorColor = colors.accent,
+                ),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box {
+                    IconButton(
+                        onClick = { modeMenu = true },
+                        enabled = !busy && !state.readingAttachment,
+                        modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.plus).testTag("chat_mode"),
+                    ) {
+                        Icon(Icons.Default.Add, "Attachments and tools", Modifier.size(20.dp), tint = colors.text)
+                    }
+                    DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                        if (vision) DropdownMenuItem(text = { Text("Attach image") }, onClick = { modeMenu = false; attachImage() })
+                        DropdownMenuItem(text = { Text("Attach document") }, onClick = { modeMenu = false; attachDocument() })
+                        HorizontalDivider()
+                        ChatMode.entries.forEach { item ->
+                            DropdownMenuItem(
+                                enabled = state.attachment == null,
+                                text = { Text(item.label) },
+                                leadingIcon = {
+                                    if (item == state.mode) Icon(Icons.Default.Check, "Selected", tint = colors.accent)
+                                },
+                                onClick = {
+                                    modeMenu = false
+                                    if (!web && item in setOf(ChatMode.WEB, ChatMode.DEEP)) openWebSettings() else chat.mode(item)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Inline compact routing/web pill inside the floating composer
+                val modeActive = state.mode != ChatMode.AUTO || state.attachment != null
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (modeActive) colors.questionStart else colors.plus,
+                    border = BorderStroke(1.dp, if (modeActive) colors.accent.copy(alpha = 0.25f) else colors.outline),
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(enabled = !busy) { modeMenu = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (state.mode in setOf(ChatMode.WEB, ChatMode.DEEP) && state.attachment == null) Icons.Default.Public else Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = if (modeActive) colors.accent else colors.secondary,
+                        )
+                        Text(
+                            text = if (state.attachment != null) "Local only" else state.mode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (modeActive) colors.text else colors.secondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (voice.available) {
+                    IconButton(onClick = voice.toggle, enabled = !busy, modifier = Modifier.size(38.dp)) {
+                        Icon(
+                            imageVector = if (voice.listening) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = if (voice.listening) "Stop listening" else "Dictate on device",
+                            tint = if (voice.listening) colors.accent else colors.secondary,
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = if (busy) chat::stop else send,
+                    enabled = enabled,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (enabled) Brush.verticalGradient(listOf(colors.sendStart, colors.sendEnd))
+                            else Brush.verticalGradient(listOf(colors.plus, colors.plus))
+                        )
+                        .testTag("chat_send"),
+                ) {
+                    Icon(
+                        imageVector = if (busy) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                        contentDescription = if (busy) "Stop response" else "Send message",
+                        modifier = Modifier.size(19.dp),
+                        tint = if (enabled) colors.sendTint else colors.secondary.copy(alpha = 0.6f),
+                    )
+                }
             }
         }
     }
+
     state.attachment?.takeIf { preview }?.let { attachment ->
-        AlertDialog(onDismissRequest = { preview = false }, title = { Text(attachment.name) }, text = {
-            when (attachment) {
-                is ChatAttachment.Document -> Text(attachment.text.take(1500), Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()))
-                is ChatAttachment.Image -> {
-                    val bitmap = remember(attachment) { BitmapFactory.decodeByteArray(attachment.bytes, 0, attachment.bytes.size) }
-                    bitmap?.let { Image(it.asImageBitmap(), "Attached image", Modifier.fillMaxWidth().heightIn(max = 260.dp)) }
+        AlertDialog(
+            onDismissRequest = { preview = false },
+            title = { Text(attachment.name) },
+            text = {
+                when (attachment) {
+                    is ChatAttachment.Document -> Text(
+                        attachment.text.take(1500),
+                        Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                    )
+                    is ChatAttachment.Image -> {
+                        val bitmap = remember(attachment) { BitmapFactory.decodeByteArray(attachment.bytes, 0, attachment.bytes.size) }
+                        bitmap?.let { Image(it.asImageBitmap(), "Attached image", Modifier.fillMaxWidth().heightIn(max = 260.dp)) }
+                    }
                 }
-            }
-        }, confirmButton = { TextButton(onClick = { preview = false }) { Text("Done") } },
-            dismissButton = { TextButton(onClick = { preview = false; chat.removeAttachment() }) { Text("Remove") } })
+            },
+            confirmButton = { TextButton(onClick = { preview = false }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { preview = false; chat.removeAttachment() }) { Text("Remove") } },
+        )
     }
 }

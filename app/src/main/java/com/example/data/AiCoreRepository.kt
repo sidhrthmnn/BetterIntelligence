@@ -609,7 +609,10 @@ class AiCoreRepository(
             val idle = combine(engine.telemetry.map { it.isModelLoaded && !it.isRunning }.distinctUntilChanged(),
                 clientRequests.work) { ready, work -> ready && work == null }.distinctUntilChanged()
             combine(idle, manager.options, manager.pressure, ::Triple).collectLatest { (ready, options, pressure) ->
-                if (!ready) return@collectLatest
+                if (!ready) {
+                    if (!engine.isReady()) handledPressure = pressure
+                    return@collectLatest
+                }
                 if (pressure == handledPressure && !engine.hardware.resources().lowMemory) {
                     delay(com.example.engine.AdaptiveMemoryPolicy.idleMillis(options) ?: return@collectLatest)
                 }

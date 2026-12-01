@@ -71,9 +71,9 @@ fun HardwareDiagnosticCard(
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("hardware_diagnostic_card_loading"),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier
@@ -110,9 +110,9 @@ fun HardwareDiagnosticCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("hardware_diagnostic_card"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -202,8 +202,8 @@ fun HardwareDiagnosticCard(
                         .weight(1f)
                         .testTag("diagnostic_ram_box"),
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -255,8 +255,8 @@ fun HardwareDiagnosticCard(
                         .weight(1f)
                         .testTag("diagnostic_cpu_box"),
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -308,8 +308,8 @@ fun HardwareDiagnosticCard(
                         .weight(1f)
                         .testTag("diagnostic_thermal_box"),
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(10.dp),
@@ -412,7 +412,7 @@ fun HardwareDiagnosticCard(
 
             // Expandable Detailed Breakdown
             if (isExpanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Detailed Specs Grid
                 Column(
