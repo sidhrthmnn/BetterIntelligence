@@ -9,6 +9,7 @@ import android.webkit.WebView
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.chat.ChatViewModel
@@ -17,6 +18,7 @@ import com.example.data.ChatMessageEntity
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,14 +42,33 @@ class SimpleUiDeviceTest {
         val example = repository.createConversation("AUTO")
         repository.beginChatTurn(ChatMessageEntity(conversationId = example, role = "user",
             content = "Can you summarise the benefits of using AI at work?"), replaceFrom = null)
-        repository.insertChatMessage(ChatMessageEntity(conversationId = example, role = "assistant", content =
-            "**Here’s a quick summary:**\n\n- **Save time** by automating repetitive work.\n- **Improve drafts** by exploring ideas.\n- **Support learning** with clear examples."))
+        val pending = ChatMessageEntity(conversationId = example, role = "assistant", content = "", messageState = "STREAMING")
+        val replyId = repository.insertChatMessage(pending)
         val screens = listOf(AppTab.CHAT to "chat_screen", AppTab.MODELS to "models_list", AppTab.CONNECT to "connect_list",
             AppTab.SETTINGS to "settings_list", AppTab.APPEARANCE to "appearance_LIGHT",
             AppTab.PRIVACY to "privacy_list", AppTab.ADVANCED to "advanced_list", AppTab.OPTIMISE to "automatic_setup_list")
         try {
             compose.runOnUiThread { chat.open(example) }
             compose.waitUntil(15_000) { chat.composer.value.conversationId == example }
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag("chat_user_message").fetchSemanticsNodes().isNotEmpty() }
+            val transcript = compose.onNodeWithTag("chat_messages")
+            val sent = compose.onNodeWithTag("chat_user_message").assertIsDisplayed()
+            val firstBottom = sent.getUnclippedBoundsInRoot().bottom
+            val gapWhileWaiting = transcript.getUnclippedBoundsInRoot().bottom - firstBottom
+            assertTrue("The first message must hug the bottom while the reply is pending: $gapWhileWaiting", gapWhileWaiting in 0.dp..12.dp)
+            compose.onNodeWithTag("chat_assistant_message").assertDoesNotExist()
+            compose.onNodeWithText("Help me write").assertDoesNotExist()
+            capture("first-message-chat.png")
+
+            repository.updateChatMessage(pending.copy(id = replyId, messageState = "COMPLETE", content =
+                "**Here’s a quick summary:**\n\n- **Save time** by automating repetitive work.\n- **Improve drafts** by exploring ideas.\n- **Support learning** with clear examples."))
+            compose.waitUntil(15_000) { compose.onAllNodesWithTag("chat_assistant_message").fetchSemanticsNodes().isNotEmpty() }
+            val answer = compose.onNodeWithTag("chat_assistant_message").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val sentAfterReply = sent.getUnclippedBoundsInRoot()
+            assertTrue("The reply must push the sent message up", sentAfterReply.bottom < firstBottom && sentAfterReply.bottom <= answer.top)
+            val gapAfterReply = transcript.getUnclippedBoundsInRoot().bottom - answer.bottom
+            assertTrue("The reply must hug the bottom of the transcript: $gapAfterReply", gapAfterReply in 0.dp..12.dp)
+
             for (theme in listOf("LIGHT", "DARK", "AMOLED")) {
                 compose.runOnUiThread { vm.setAppearance(theme) }
                 compose.waitUntil(15_000) { vm.appearance.value == theme }

@@ -77,11 +77,17 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
     val speak = rememberOfflineSpeech(chat::notice)
     val context = LocalContext.current
     val speechService = remember(context) { LocalTextSpeechSupport.isPresent(context) }
-    val nearLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 64 } }
     val awayFromLatest by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 120 } }
-    var hasSent by remember { mutableStateOf(false) }
-    LaunchedEffect(messages.lastOrNull()?.id, nearLatest) {
-        if (messages.isNotEmpty() && hasSent) { list.scrollToItem(0); hasSent = false }
+    val latestMessageId = messages.lastOrNull()?.id
+    val firstMessageId = messages.firstOrNull()?.id
+    var followSend by remember { mutableStateOf(false) }
+    LaunchedEffect(list, followSend, latestMessageId, live?.messageId) {
+        if (followSend) {
+            if (latestMessageId != null) list.requestScrollToItem(0)
+            // Keep both the sent message and its pending reply at the bottom.
+            // Once the reply is in the list, scrolling back stays under the user's control.
+            if (live == null || latestMessageId == live?.messageId) followSend = false
+        }
     }
 
     Box(Modifier.fillMaxSize().background(colors.background).testTag("chat_screen"), contentAlignment = Alignment.TopCenter) {
@@ -101,12 +107,12 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
                     }
                 } else {
                     LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("chat_messages"),
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)) {
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.Bottom) {
                         items(messages.asReversed(), key = { it.id }) { message ->
-                            val latest = message.id == messages.lastOrNull()?.id && live == null
+                            val latest = message.id == latestMessageId && live == null
                             val previousAttachment = latest && messages.dropLast(1).lastOrNull()?.content?.contains("\n\nAttachment •") == true
                             ChatTurnRow(message, live?.takeIf { it.messageId == message.id }, latest && !previousAttachment, webEnabled, live == null,
+                                modifier = Modifier.padding(top = if (message.id == firstMessageId) 0.dp else 14.dp),
                                 edit = { chat.edit(message) }, regenerate = { chat.regenerate(message) }, continueAnswer = chat::continueAnswer,
                                 speak = if (speechService) speak else null)
                         }
@@ -124,7 +130,7 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
             }
             if (state.notice.isNotBlank()) Text(state.notice, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
-            if (!keyboardOpen && live == null && state.attachment == null && state.editing == null) {
+            if (messages.isEmpty() && !keyboardOpen && live == null && state.attachment == null && state.editing == null) {
                 ChatShortcuts(installed, onWrite = { chat.updateDraft("Help me write ") }, onResearch = {
                     if (!webEnabled) openWebSettings() else { chat.mode(ChatMode.WEB); chat.updateDraft("Research ") }
                 }, onSummarise = { chat.updateDraft("Summarise this document."); picker.launch(documents.toTypedArray()) })
@@ -133,7 +139,7 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
                 attachDocument = { picker.launch(documents.toTypedArray()) },
                 attachImage = { picker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }) {
                 focus.clearFocus()
-                hasSent = true
+                followSend = true
                 chat.send()
             }
         }
@@ -142,7 +148,7 @@ internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSet
 
 @Composable
 private fun ChatTurnRow(message: ChatMessageEntity, live: ChatActivity?, latest: Boolean, web: Boolean,
-    canEdit: Boolean, edit: () -> Unit, regenerate: () -> Unit, continueAnswer: () -> Unit, speak: ((String) -> Unit)?) {
+    canEdit: Boolean, modifier: Modifier, edit: () -> Unit, regenerate: () -> Unit, continueAnswer: () -> Unit, speak: ((String) -> Unit)?) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val user = message.role == "user"
@@ -150,7 +156,8 @@ private fun ChatTurnRow(message: ChatMessageEntity, live: ChatActivity?, latest:
     val colors = chatColors()
     if (shown.isBlank()) return
     var actions by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+    Column(modifier.fillMaxWidth().testTag(if (user) "chat_user_message" else "chat_assistant_message"),
+        horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
         if (user) {
             Box(Modifier.fillMaxWidth(.82f)) {
                 val shape = RoundedCornerShape(21.dp)
