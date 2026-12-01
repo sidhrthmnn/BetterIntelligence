@@ -22,7 +22,11 @@ internal fun rememberOfflineVoice(onError: (String) -> Unit, onText: (String) ->
     val context = LocalContext.current
     val error by rememberUpdatedState(onError)
     val text by rememberUpdatedState(onText)
-    val available = remember(context) { Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }
+    val available = remember(context) {
+        Build.VERSION.SDK_INT >= 31 &&
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+    }
     var listening by remember { mutableStateOf(false) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     DisposableEffect(context) { onDispose { recognizer?.destroy() } }
