@@ -48,7 +48,8 @@ internal fun ModelCollectionCard(
     val tasks = TaskModels.capabilities(model)
     val biMeta = ModelLibrary.metadata(model)
     val required = ModelPresentation.estimatedRam(model, contextSize, filter)
-    val compatibility = ModelPresentation.memoryLabel(required, profile, loaded && filter in setOf("All", "Text"), memoryCapMb)
+    val compatibility = ModelPresentation.compatibilityLabel(model, contextSize, filter, profile,
+        loaded && filter in setOf("All", "Text"), memoryCapMb)
     ScreenCard(Modifier.testTag("model_card_${model.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {

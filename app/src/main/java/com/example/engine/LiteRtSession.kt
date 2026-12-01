@@ -124,7 +124,7 @@ internal class LiteRtSession(private val context: Context, val file: File,
             // the public 0.18 FP32 override for these exact verified packages,
             // with separate compiled cache and additional memory headroom.
             activationDataType = if (mode == ProcessingMode.GPU && float32Gpu) ActivationDataType.FLOAT32 else null,
-            cacheDir = File(context.cacheDir, if (float32Gpu) "litert-lm-f32" else "litert-lm").apply { mkdirs() }.absolutePath))
+            cacheDir = AdaptiveMemoryManager.get(context).liteRtCache(file, float32Gpu).absolutePath))
         try {
             candidate.initialize()
             engine = candidate; backend = mode; configuration = key

@@ -61,6 +61,17 @@ class ModelPresentationTest {
         assertTrue(ModelPresentation.recommendations(models, profile(2900).copy(internalStorageFreeGb = 0f), 2048, 0).isEmpty())
     }
 
+    @Test fun compatibilityExplainsWhenOnlyAShorterTextContextFits() {
+        val base = model().copy(filename = "dynamic-fit.gguf", sha256Checksum = null, fileSizeMb = 512)
+        val memory = ModelPresentation.estimatedRam(base, 512, "Text")
+        val device = profile(memory + 612)
+        assertEquals("Can run · Uses a shorter context to fit",
+            ModelPresentation.compatibilityLabel(base, 4096, "Text", device, false, 0))
+        assertEquals("Can run · Fits available RAM",
+            ModelPresentation.compatibilityLabel(base, 512, "Text", device, false, 0))
+        assertTrue(ModelPresentation.compatibilityLabel(base, 4096, "Text", profile(550), false, 0).startsWith("Can't run"))
+    }
+
     @Test fun memoryDisplayUsesMinimumSupportedTextContext() {
         val base = model()
         assertEquals(512, ModelPresentation.loadContext(base, 2048))

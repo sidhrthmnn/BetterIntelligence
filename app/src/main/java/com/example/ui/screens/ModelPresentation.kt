@@ -85,6 +85,18 @@ internal object ModelPresentation {
         else -> "Can run · Fits available RAM"
     }
 
+    fun compatibilityLabel(model: ModelEntity, requestedContext: Int, filter: String, profile: HardwareProfile?,
+        selected: Boolean, memoryCapMb: Int): String {
+        val minimum = estimatedRam(model, requestedContext, filter)
+        val minimumFit = memoryLabel(minimum, profile, selected, memoryCapMb)
+        if (!minimumFit.startsWith("Can run ·") || filter !in listOf(ALL, "Text") ||
+            TaskType.TEXT_GENERATION !in TaskModels.capabilities(model)) return minimumFit
+        val preferred = ModelLibrary.configuredContext(model, requestedContext.coerceIn(512, 4096))
+        val requestedRam = ModelLibrary.memoryEstimate(model, preferred).totalMb
+        return if (memoryLabel(requestedRam, profile, false, memoryCapMb).startsWith("Can run ·")) minimumFit
+            else "Can run · Uses a shorter context to fit"
+    }
+
     fun status(model: ModelEntity): String = when {
         model.isInstalled -> "Downloaded · Ready to use"
         model.downloadState == "DOWNLOADING" && model.checksumVerificationStatus == "VERIFYING" -> "Checking file before installing…"

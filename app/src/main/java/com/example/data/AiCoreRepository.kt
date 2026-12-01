@@ -30,6 +30,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -218,6 +222,7 @@ class AiCoreRepository(
     }
 
     init {
+        monitorAdaptiveMemory()
         repositoryScope.launch {
             try {
                 engine.refreshHardware()
@@ -443,11 +448,12 @@ class AiCoreRepository(
             safeModelRamLimitMb = ModelMemoryPlanner.budget(rawProfile.totalRamMb, available)
         )
         _hardwareProfile.value = rawProfile
+        val contextLimit = engine.adaptiveContextLimit(requestedContext)
         val excluded = mutableSetOf<Long>()
         var lastFailure: Exception? = null
         repeat(3) {
             val decision = RustModelPolicy.choose(primary, secondary, currentActive.takeIf { engine.isReady() }, profile,
-                requestedContext, autoFallback, preferLoaded, engine.telemetry.value.isRunning, excluded)
+                contextLimit, autoFallback, preferLoaded, engine.telemetry.value.isRunning, excluded)
             if (decision.role == ModelTierRole.NONE) return@withLock if (lastFailure == null) decision else
                 decision.copy(reason = "The downloaded model could not load. Try again shortly, free memory, or select another model.", failureCode = "LOAD_FAILED")
             val target = checkNotNull(decision.model)
@@ -540,9 +546,11 @@ class AiCoreRepository(
         return ranked + order
     }
 
-    private fun textContextOptions(model: ModelEntity, requestedContext: Int): List<Int> =
-        listOf(requestedContext, 1024, 512).filter { it <= requestedContext }
+    private fun textContextOptions(model: ModelEntity, requestedContext: Int): List<Int> {
+        val preferred = engine.adaptiveContextLimit(requestedContext)
+        return listOf(preferred, 1024, 512).filter { it <= preferred }
             .map { ModelLibrary.configuredContext(model, it) }.distinct()
+    }
 
     internal suspend fun selectTaskTextModel(pkg: String, type: TaskType, preferred: Long?,
         configuration: CapabilitySettings, requestedContext: Int, onLoading: (ModelEntity) -> Unit): Pair<ModelEntity, Int> {
@@ -594,19 +602,49 @@ class AiCoreRepository(
         execute(file)
     }
 
-    internal fun idleTaskResources(unload: Boolean) {
-        if ((unload || engine.hardware.resources().lowMemory) && !clientRequests.isInUse && !engine.telemetry.value.isRunning) {
-            repositoryScope.launch {
-                clientRequests.tryMaintenance {
-                    modelLock.withLock {
-                        if (engine.isReady() && !engine.telemetry.value.isRunning) {
-                            runCatching { engine.unloadActiveModel() }
-                            clientPreparation.invalidate()
-                        }
+    private fun monitorAdaptiveMemory() {
+        val manager = engine.adaptiveMemory ?: return
+        repositoryScope.launch {
+            var handledPressure = 0L
+            val idle = combine(engine.telemetry.map { it.isModelLoaded && !it.isRunning }.distinctUntilChanged(),
+                clientRequests.work) { ready, work -> ready && work == null }.distinctUntilChanged()
+            combine(idle, manager.options, manager.pressure, ::Triple).collectLatest { (ready, options, pressure) ->
+                if (!ready) return@collectLatest
+                if (pressure == handledPressure && !engine.hardware.resources().lowMemory) {
+                    delay(com.example.engine.AdaptiveMemoryPolicy.idleMillis(options) ?: return@collectLatest)
+                }
+                // Work may finish publishing its state just before releasing the request lease.
+                repeat(3) {
+                    if (releaseIdleResources()) {
+                        handledPressure = pressure
+                        return@collectLatest
                     }
+                    delay(100)
                 }
             }
         }
+    }
+
+    private suspend fun releaseIdleResources(clearCache: Boolean = false): Boolean = clientRequests.tryMaintenance {
+        modelLock.withLock {
+            if (engine.telemetry.value.isRunning) return@withLock false
+            if (engine.isReady()) {
+                engine.unloadActiveModel()
+                clientPreparation.invalidate()
+            }
+            if (clearCache) {
+                check(engine.maintainCompiledCache(clear = true)) { "Some runtime cache files could not be removed" }
+            } else {
+                runCatching { engine.maintainCompiledCache() }
+            }
+            true
+        }
+    } == true
+
+    internal suspend fun clearAdaptiveCache(): Boolean = withContext(Dispatchers.IO) { releaseIdleResources(clearCache = true) }
+
+    internal fun idleTaskResources(unload: Boolean) {
+        if (unload || engine.hardware.resources().lowMemory) repositoryScope.launch { releaseIdleResources() }
     }
 
     private suspend fun activateModel(model: ModelEntity, restoring: Boolean = false, contextOverride: Int? = null,

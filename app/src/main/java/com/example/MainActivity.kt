@@ -114,6 +114,7 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                     AppTab.ADVANCED -> AdvancedSettingsScreen(viewModel)
                     AppTab.WEB -> WebSearchSettings(chat)
                     AppTab.MEMORY -> MemorySettings(chat)
+                    AppTab.MEMORY_PERFORMANCE -> MemoryPerformanceSettings(viewModel)
                     AppTab.TRANSFER -> TransferSettings(chat)
                 }
             }

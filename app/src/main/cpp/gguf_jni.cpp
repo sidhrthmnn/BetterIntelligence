@@ -309,7 +309,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_com_example_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jbyteArray promptBytes,
         jbyteArray systemBytes, jobject observer, jint maxTokens, jint threads, jint contextSize,
         jfloat temperature, jfloat topP, jint topK, jint timeoutMs,
-        jobjectArray historyRoles, jobjectArray historyContents, jboolean enableThinking) {
+        jobjectArray historyRoles, jobjectArray historyContents, jboolean enableThinking,
+        jint promptBatch, jboolean quantizedKeys) {
     try {
         std::lock_guard<std::mutex> lock(guard);
         if (!model) throw std::runtime_error("No GGUF model selected");
@@ -320,6 +321,7 @@ Java_com_example_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jb
         auto onPerformance = env->GetMethodID(observerClass, "onPerformance", "(DDII)V");
         auto expansion = env->GetMethodID(observerClass, "allowResponseExpansion", "()Z");
         auto onOutputLimit = env->GetMethodID(observerClass, "onOutputLimit", "(ZI)V");
+        auto onMemoryPlan = env->GetMethodID(observerClass, "onMemoryPlan", "(IZ)V");
         const bool autoExpand = env->CallBooleanMethod(observer, expansion);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
         auto check = [&] {
@@ -400,12 +402,27 @@ Java_com_example_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jb
         if (llama_tokenize(vocab, formatted.data(), size, tokens.data(), count, true, true) != count)
             throw std::runtime_error("Tokenization failed");
         auto params = llama_context_default_params();
-        params.n_ctx = contextSize; params.n_batch = 128; params.n_ubatch = 128;
+        const int batchSize = std::clamp<int>(promptBatch, 16, 128);
+        params.n_ctx = contextSize; params.n_batch = batchSize; params.n_ubatch = batchSize;
         params.n_threads = threads; params.n_threads_batch = threads;
         params.no_perf = false;
+        const std::string architectureName(architecture);
+        const int heads = llama_model_n_head(model.get());
+        const int headSize = heads > 0 ? llama_model_n_embd(model.get()) / heads : 0;
+        const bool compatibleKeys = architectureName == "llama" || architectureName == "qwen2" ||
+            architectureName == "qwen3" || architectureName == "smollm3";
+        bool usingQuantizedKeys = quantizedKeys && loadedLayers == 0 && compatibleKeys &&
+            headSize > 0 && headSize % ggml_blck_size(GGML_TYPE_Q8_0) == 0;
+        if (usingQuantizedKeys) params.type_k = GGML_TYPE_Q8_0;
         using Context = std::unique_ptr<llama_context, decltype(&llama_free)>;
         Context context(llama_init_from_model(model.get(), params), llama_free);
+        if (!context && usingQuantizedKeys) {
+            usingQuantizedKeys = false;
+            params.type_k = GGML_TYPE_F16;
+            context.reset(llama_init_from_model(model.get(), params));
+        }
         if (!context) throw std::runtime_error("Not enough memory for inference context");
+        if (onMemoryPlan) env->CallVoidMethod(observer, onMemoryPlan, batchSize, static_cast<jboolean>(usingQuantizedKeys));
         auto resources = [&] {
             check();
             int current = env->CallIntMethod(observer, resourceThreads);
@@ -421,9 +438,9 @@ Java_com_example_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jb
             llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(temperature));
             llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         }
-        for (int i = 0; i < count; i += 128) {
+        for (int i = 0; i < count; i += batchSize) {
             resources();
-            auto batch = llama_batch_get_one(tokens.data() + i, std::min(128, count - i));
+            auto batch = llama_batch_get_one(tokens.data() + i, std::min(batchSize, count - i));
             if (llama_decode(context.get(), batch)) throw std::runtime_error("Prompt evaluation failed");
         }
         std::string output;

@@ -42,7 +42,8 @@ data class GenerationParams(
     val internalPlanning: Boolean = false,
     val processingOverride: ProcessingMode? = null,
     val enableThinking: Boolean = false,
-    val reasoningProfile: ReasoningProfile = ReasoningProfile.BALANCED
+    val reasoningProfile: ReasoningProfile = ReasoningProfile.BALANCED,
+    val quantizedKeys: Boolean = false
 )
 
 /**
@@ -91,7 +92,9 @@ data class HardwareTelemetry(
     val backendDecision: String = "Automatic · Selects optimal CPU/GPU backend",
     val backendStatus: String = "Idle",
     val outputTokenLimit: Int = 0,
-    val outputLimitReached: Boolean = false
+    val outputLimitReached: Boolean = false,
+    val promptBatchSize: Int = 0,
+    val quantizedKeys: Boolean = false
 ) {
     fun toJson(): String {
         return JSONObject().apply {
@@ -148,6 +151,7 @@ class InferenceEngine internal constructor(private val context: android.content.
     private val busy = com.example.rustcore.IntelligenceRequestGate()
     @Volatile private var activeJob: Job? = null
     val hardware = HardwareAccelerationManager(context)
+    internal val adaptiveMemory = context?.let(AdaptiveMemoryManager::get)
     private val selector = SmartBackendSelector(context)
     private val npuController = QualcommNpuController(hardware, selector)
     private var capabilitiesRead = false
@@ -209,6 +213,7 @@ class InferenceEngine internal constructor(private val context: android.content.
     fun loadCustomGguf(file: File, identity: String = ""): Result<GgufMetadata> = runCatching {
         synchronized(lifecycleLock) {
             check(owner?.busy?.get() != true) { "Stop generation before switching models" }
+            runCatching { maintainCompiledCache() }
             require(file.isFile && file.length() > 24) { "GGUF file is missing or empty" }
             val fileIdentity = "$identity:${file.canonicalPath}:${file.length()}:${file.lastModified()}"
             if (owner === this && modelIdentity.substringBeforeLast(':') == fileIdentity && isReady()) return@runCatching checkNotNull(activeMetadata.value)
@@ -267,8 +272,18 @@ class InferenceEngine internal constructor(private val context: android.content.
     }
 
     fun cancelGeneration() { busy.cancel(); activeJob?.cancel() }
-    fun requestContextLimit(requested: Int): Int = liteSession?.configurationContext(requested.coerceIn(512, 4096))
-        ?: minOf(requested, activeContextLength.takeIf { it > 0 } ?: requested)
+    internal fun adaptiveContextLimit(requested: Int): Int =
+        AdaptiveMemoryPolicy.contextLimit(requested, hardware.resources(), adaptiveMemory?.options?.value ?: MemoryOptions())
+
+    fun requestContextLimit(requested: Int): Int {
+        val limit = adaptiveContextLimit(requested)
+        return liteSession?.configurationContext(limit)
+            ?: minOf(limit, activeContextLength.takeIf { it > 0 } ?: limit)
+    }
+
+    internal fun maintainCompiledCache(clear: Boolean = false) = synchronized(lifecycleLock) {
+        owner == null && (adaptiveMemory?.trimCompiledCache(clear) ?: true)
+    }
     fun contextTokenCount(text: String): Int = synchronized(lifecycleLock) {
         if (owner === this && !busy.get() && liteSession == null)
             runtime.countTokens(text)?.takeIf { it >= 0 } ?: ((text.toByteArray(Charsets.UTF_8).size + 1) / 2)
@@ -307,9 +322,10 @@ class InferenceEngine internal constructor(private val context: android.content.
             val candidate = LiteRtSession(ctx, file, attentionOnly, identity) // Unknown/hybrid files get isolated executors.
             require(loadingMode != ProcessingMode.CPU || candidate.supportsCpu) { "CPU Only is selected, but this compiled NPU model has no CPU graph. Select Automatic or a standard CPU/GPU model." }
             require(candidate.maximumContext >= 512) { "This package supports fewer than 512 context tokens; choose another mobile instruction model." }
-            val loadContext = candidate.configurationContext(initialContext.coerceIn(512, 2048))
-            val threads = hardware.threads()
             val resources = hardware.resources()
+            val loadContext = candidate.configurationContext(AdaptiveMemoryPolicy.contextLimit(initialContext.coerceIn(512, 2048),
+                resources, adaptiveMemory?.options?.value ?: MemoryOptions()))
+            val threads = hardware.threads(0, resources)
             val selectionKey = SmartBackendSelector.key(android.os.Build.FINGERPRINT, SmartBackendSelector.LITERT_RUNTIME, key, loadContext, threads)
             selector.reconsiderResources(selectionKey, (resources.availableMb + (owner?.releasableGpuWeightsMb() ?: 0)).coerceAtMost(resources.totalMb), resources.thermal, resources.lowMemory)
             val available = (resources.availableMb + (owner?.releasableGpuWeightsMb() ?: 0)).coerceAtMost(resources.totalMb)
@@ -347,6 +363,8 @@ class InferenceEngine internal constructor(private val context: android.content.
             }
             owner?.clearModelState()
             runtime.release()
+            owner = null
+            runCatching { maintainCompiledCache() }
             owner = this; clearModelState()
             var loadedBackend = if (resources.thermal < 3) preferred else ProcessingMode.CPU
             if (loadedBackend == ProcessingMode.GPU) selector.beginGpuAttempt(selectionKey)
@@ -712,7 +730,7 @@ class InferenceEngine internal constructor(private val context: android.content.
             layers--
         }
         val key = SmartBackendSelector.key(android.os.Build.FINGERPRINT, caps.cpuAbi, caps.cpuBuild, caps.gpuBackend, caps.gpuName, SmartBackendSelector.RUNTIME,
-            modelIdentity, params.contextSize, params.threads, layers)
+            modelIdentity, params.contextSize, params.threads, layers, params.batchSize)
         val mode = params.processingOverride ?: hardware.mode.value
         selector.reconsiderResources(key, layerState.availableMb, state.thermal, state.lowMemory)
         val selection = "$key:$mode:${state.thermal >= 3}:${state.lowMemory}:${selector.blocked(key)}"
@@ -816,22 +834,29 @@ class InferenceEngine internal constructor(private val context: android.content.
         var completionCount = 0
         var firstTokenMs = 0L
         _telemetry.value = _telemetry.value.copy(isRunning = true, completionTokens = 0, tokensPerSecond = 0f, timeToFirstTokenMs = 0, peakMemoryUsageMb = 0f,
-            outputTokenLimit = 0, outputLimitReached = false)
+            outputTokenLimit = 0, outputLimitReached = false, promptBatchSize = 0, quantizedKeys = false)
         try {
             val system = params.systemPrompt.orEmpty()
             require(prompt.length + system.length <= 65536) { "Prompt is too long" }
             val state = hardware.resources()
             check(state.availableMb >= 256 && state.thermal < 5) { "Device is under critical memory or thermal pressure; retry after it recovers" }
-            if (liteSession != null) return inferLiteRt(prompt, params, listener, started)
-            var contextSize = params.contextSize.coerceIn(512, if (state.lowMemory) 1024 else 4096)
+            val options = adaptiveMemory?.options?.value ?: MemoryOptions()
+            var contextSize = AdaptiveMemoryPolicy.contextLimit(params.contextSize, state, options)
+            liteSession?.let { session ->
+                return inferLiteRt(prompt, params.copy(contextSize = session.configurationContext(contextSize)), listener, started)
+            }
             val meta = checkNotNull(activeMetadata.value)
             if (context != null) {
                 while (contextSize > 512 && ModelMemoryPlanner.estimate(meta, contextSize).let { it.kvMb + it.overheadMb } > (state.availableMb - 256)) contextSize /= 2
                 val need = ModelMemoryPlanner.estimate(meta, contextSize).let { it.kvMb + it.overheadMb }
                 check(need <= state.availableMb - 256) { "Inference context needs about $need MB additional memory; ${state.availableMb} MB available. Free memory or choose a smaller model." }
             }
-            val effective = params.copy(threads = hardware.threads(params.threads, state), contextSize = contextSize)
+            val batch = AdaptiveMemoryPolicy.promptBatch(state, options, state.powerSave)
+            val effective = params.copy(threads = hardware.threads(params.threads, state), contextSize = contextSize,
+                batchSize = params.batchSize.coerceIn(16, batch))
             selectBackend(effective, state)
+            val generation = effective.copy(quantizedKeys = options.boost && loadedLayers == 0 &&
+                (options.mode == MemoryMode.LOW_RAM || options.mode == MemoryMode.AUTO && batch <= 32))
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             var resourceRead = 0L
             var currentThreads = effective.threads
@@ -851,6 +876,8 @@ class InferenceEngine internal constructor(private val context: android.content.
                     tokensPerSecond = if (decodeMs > 0 && decoded > 0) (decoded * 1000 / decodeMs).toFloat() else 0f)
             }, autoContinue = effective.autoContinue, outputLimit = { reached, limit ->
                 _telemetry.value = _telemetry.value.copy(outputTokenLimit = limit, outputLimitReached = reached)
+            }, memoryPlan = { actualBatch, quantized ->
+                _telemetry.value = _telemetry.value.copy(promptBatchSize = actualBatch, quantizedKeys = quantized)
             }) { bytes, inputTokens, outputTokens ->
                 val full = bytes.toString(Charsets.UTF_8)
                 val delta = full.removePrefix(emitted)
@@ -864,17 +891,35 @@ class InferenceEngine internal constructor(private val context: android.content.
             }
             val attemptKey = selectedKey.substringBefore(':')
             if (loadedLayers > 0) selector.beginGpuAttempt(attemptKey)
-            val result = try { runtime.generate(prompt, system, observer, effective, 180_000) }
+            val result = try { runtime.generate(prompt, system, observer, generation, 180_000) }
             catch (e: Exception) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val backendFailure = listOf("OpenCL", "Vulkan", "context", "memory", "Generation failed", "Prompt evaluation failed", "bad_alloc")
                     .any { e.message.orEmpty().contains(it, ignoreCase = true) } && !e.message.orEmpty().contains("exceeds context")
-                if (loadedLayers <= 0 || !backendFailure) throw e
-                selector.failed(attemptKey, e.message.orEmpty()); fallback("GPU execution failed; CPU selected: ${e.message}")
-                prepareBackend(0, effective, attemptKey); selectedKey = ""
-                // Retrying after streamed output would duplicate/change the user's answer.
-                if (completionCount > 0) throw IllegalStateException("GPU stopped after partial output. Partial text is preserved; retry with CPU.", e)
-                runtime.generate(prompt, system, observer, effective, 180_000)
+                if (!backendFailure) throw e
+                val gpuFailed = loadedLayers > 0
+                if (gpuFailed) {
+                    selector.failed(attemptKey, e.message.orEmpty())
+                    fallback("GPU execution failed; CPU selected: ${e.message}")
+                    prepareBackend(0, effective, attemptKey)
+                    selectedKey = ""
+                    // Retrying after streamed output would duplicate the answer.
+                    if (completionCount > 0) throw IllegalStateException("GPU stopped after partial output. Partial text is preserved; retry with CPU.", e)
+                } else {
+                    val allocationFailure = listOf("memory", "bad_alloc").any {
+                        e.message.orEmpty().contains(it, ignoreCase = true)
+                    }
+                    val smallerBatch = effective.batchSize > 32 && allocationFailure
+                    val recovered = hardware.resources()
+                    if (completionCount > 0 || !(generation.quantizedKeys || smallerBatch) ||
+                        recovered.availableMb < 256 || recovered.thermal >= 5) throw e
+                    fallback(if (generation.quantizedKeys) "Retrying with the standard CPU key cache"
+                        else "Inference allocation failed; retrying with a smaller prompt batch")
+                }
+                _telemetry.value = _telemetry.value.copy(backendStatus = "Recovering resources")
+                runtime.generate(prompt, system, observer,
+                    effective.copy(batchSize = minOf(32, effective.batchSize),
+                        quantizedKeys = options.boost && (gpuFailed || !generation.quantizedKeys)), 180_000)
             } finally { selector.endGpuAttempt() }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1)
@@ -890,7 +935,12 @@ class InferenceEngine internal constructor(private val context: android.content.
         } finally {
             synchronized(lifecycleLock) {
                 activeJob = null
-                if (liteSession != null && liteSession?.isInitialized != true) _telemetry.value = _telemetry.value.copy(isModelLoaded = false)
+                if (liteSession != null && liteSession?.isInitialized != true) {
+                    liteSession?.close()
+                    owner = null
+                    clearModelState()
+                    runCatching { maintainCompiledCache() }
+                }
                 if (!_telemetry.value.isModelLoaded) _activeMetadata.value = null
                 _telemetry.value = _telemetry.value.copy(isRunning = false, memoryUsageMb = memoryMb(), backendStatus = "Ready")
                 busy.set(false)
@@ -920,8 +970,10 @@ class InferenceEngine internal constructor(private val context: android.content.
         finally {
             synchronized(lifecycleLock) {
                 activeJob = null
+                owner = null
                 _telemetry.value = HardwareTelemetry()
                 busy.set(false)
+                runCatching { maintainCompiledCache() }
             }
         }
     }

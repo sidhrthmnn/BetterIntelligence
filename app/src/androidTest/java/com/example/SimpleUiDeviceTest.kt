@@ -46,7 +46,8 @@ class SimpleUiDeviceTest {
         val replyId = repository.insertChatMessage(pending)
         val screens = listOf(AppTab.CHAT to "chat_screen", AppTab.MODELS to "models_list", AppTab.CONNECT to "connect_list",
             AppTab.SETTINGS to "settings_list", AppTab.APPEARANCE to "appearance_LIGHT",
-            AppTab.PRIVACY to "privacy_list", AppTab.ADVANCED to "advanced_list", AppTab.OPTIMISE to "automatic_setup_list")
+            AppTab.PRIVACY to "privacy_list", AppTab.ADVANCED to "advanced_list", AppTab.OPTIMISE to "automatic_setup_list",
+            AppTab.MEMORY_PERFORMANCE to "memory_performance_list")
         try {
             compose.runOnUiThread { chat.open(example) }
             compose.waitUntil(15_000) { chat.composer.value.conversationId == example }

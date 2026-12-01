@@ -44,3 +44,5 @@ Run `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :ap
 `AssistantResearchDeviceTest` accepts `assistantLiveWeb=true` and runs fixed public lookups using deterministic synthesis. The JVM opt-in `LiveWebReliabilityBenchmarkTest` also compares the frozen v27 reader. The device suite records discovery/extraction outcomes, eligible citations and duration. This measures live retrieval and extractive synthesis, independently of native model quality. Actual hardware throughput depends on the model, device and runtime.
 
 The answer menu opens BI's public Google response report form inside the app. Other distributors can configure their own final HTTPS form URL with `-PbiReportFormUrl=<public HTTPS form URL>`. Verify on a clean install that the form opens and can deliver a report without requiring sign-in. BI sends no chat text to the form automatically.
+
+The shared runtime and compiled-cache policy are described in [Adaptive memory](ADAPTIVE_MEMORY.md).

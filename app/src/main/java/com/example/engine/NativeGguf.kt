@@ -8,15 +8,17 @@ class NativeObserver(private val job: Job?, private val resources: () -> Int = {
     private val performance: (Double, Double, Int, Int) -> Unit = { _, _, _, _ -> },
     private val autoContinue: Boolean = false,
     private val outputLimit: (Boolean, Int) -> Unit = { _, _ -> },
+    private val memoryPlan: (Int, Boolean) -> Unit = { _, _ -> },
     private val update: (ByteArray, Int, Int) -> Unit) {
     constructor(job: Job?, resources: () -> Int, performance: (Double, Double, Int, Int) -> Unit,
-        update: (ByteArray, Int, Int) -> Unit) : this(job, resources, performance, false, { _, _ -> }, update)
+        update: (ByteArray, Int, Int) -> Unit) : this(job, resources, performance, false, { _, _ -> }, { _, _ -> }, update)
     @Keep fun isCancelled(): Boolean = job?.isActive == false
     @Keep fun onText(text: ByteArray, promptTokens: Int, completionTokens: Int) = update(text, promptTokens, completionTokens)
     @Keep fun resourceThreads(): Int = resources()
     @Keep fun onPerformance(promptMs: Double, decodeMs: Double, promptTokens: Int, decodedTokens: Int) = performance(promptMs, decodeMs, promptTokens, decodedTokens)
     @Keep fun allowResponseExpansion(): Boolean = autoContinue
     @Keep fun onOutputLimit(reached: Boolean, limit: Int) = outputLimit(reached, limit)
+    @Keep fun onMemoryPlan(batch: Int, quantizedKeys: Boolean) = memoryPlan(batch, quantizedKeys)
 }
 
 @Keep
@@ -33,10 +35,11 @@ internal object NativeGguf {
                  contextSize: Int, temperature: Float, topP: Float, topK: Int, timeoutMs: Int,
                  historyRoles: Array<ByteArray>, historyContents: Array<ByteArray>): ByteArray =
         generateWithThinking(prompt, systemPrompt, observer, maxTokens, threads, contextSize, temperature,
-            topP, topK, timeoutMs, historyRoles, historyContents, false)
+            topP, topK, timeoutMs, historyRoles, historyContents, false, 128, false)
     external fun generateWithThinking(prompt: ByteArray, systemPrompt: ByteArray, observer: NativeObserver, maxTokens: Int, threads: Int,
                                       contextSize: Int, temperature: Float, topP: Float, topK: Int, timeoutMs: Int,
-                                      historyRoles: Array<ByteArray>, historyContents: Array<ByteArray>, enableThinking: Boolean): ByteArray
+                                      historyRoles: Array<ByteArray>, historyContents: Array<ByteArray>, enableThinking: Boolean,
+                                      promptBatch: Int, quantizedKeys: Boolean): ByteArray
 }
 
 /** Injectable boundary for testing failure recovery without pretending to execute hardware. */
@@ -62,5 +65,5 @@ internal object JniGgufRuntime : GgufRuntime {
             params.temperature.coerceIn(0f, 2f), params.topP.coerceIn(0.1f, 1f), params.topK.coerceIn(1, 100), timeoutMs,
             params.history.map { it.role.toByteArray(Charsets.UTF_8) }.toTypedArray(),
             params.history.map { it.content.toByteArray(Charsets.UTF_8) }.toTypedArray(),
-            params.enableThinking).toString(Charsets.UTF_8)
+            params.enableThinking, params.batchSize.coerceIn(16, 128), params.quantizedKeys).toString(Charsets.UTF_8)
 }

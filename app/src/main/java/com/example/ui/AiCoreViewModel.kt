@@ -63,6 +63,7 @@ enum class AppTab(val title: String) {
     ADVANCED("Advanced & about"),
     WEB("Web search"),
     MEMORY("Memory"),
+    MEMORY_PERFORMANCE("Memory & performance"),
     TRANSFER("Import conversations")
 }
 
@@ -216,6 +217,20 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     val activeTierDecision: StateFlow<ModelTierDecision?> = _activeTierDecision.asStateFlow()
 
     val telemetry: StateFlow<HardwareTelemetry> = repository.engine.telemetry
+    private val adaptiveMemory = checkNotNull(repository.engine.adaptiveMemory)
+    internal val memoryOptions = adaptiveMemory.options
+
+    internal fun saveMemoryOptions(options: com.example.engine.MemoryOptions) = adaptiveMemory.save(options)
+    internal suspend fun readMemoryDiagnostics() = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        adaptiveMemory.diagnostics()
+    }
+    internal fun clearRuntimeCache() = viewModelScope.launch {
+        _userMessage.value = try {
+            if (repository.clearAdaptiveCache()) "Runtime cache cleared. Your downloads are still available."
+            else "AI is in use. Wait for the current request to finish."
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { "Could not clear the runtime cache." }
+    }
 
     val recentIpcLogs: StateFlow<List<IpcLogEntity>> = repository.recentIpcLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

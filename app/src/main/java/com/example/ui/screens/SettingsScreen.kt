@@ -46,6 +46,9 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
         item { SettingsRow("Models and intelligence", "Automatic and task-specific model choices", Icons.Default.Memory) { assignments = true } }
         item { SettingsRow("Web search", "Search permission and providers", Icons.Default.Public) { viewModel.selectTab(AppTab.WEB) } }
         item { SettingsRow("Memory", "Personalisation and saved notes", Icons.Default.Bookmark) { viewModel.selectTab(AppTab.MEMORY) } }
+        item { SettingsRow("Memory & performance", "Memory Boost, model retention and runtime cache", Icons.Default.Speed) {
+            viewModel.selectTab(AppTab.MEMORY_PERFORMANCE)
+        } }
         item { DetailDisclosure("Downloads", "Wi-Fi, background downloads and notifications", Modifier.testTag("setting_Models_Downloads")) {
             ModelsDownloadsPreferences(viewModel)
         } }
