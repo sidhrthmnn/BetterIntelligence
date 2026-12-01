@@ -3,6 +3,7 @@ package com.example.ipc
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Binder
+import android.os.Build
 import android.os.Process
 
 /** Stable enrollment across provider reinstalls. Android may revoke a custom
@@ -10,12 +11,18 @@ import android.os.Process
  * already-installed client still declares it. Identity always comes from Binder
  * and PackageManager; inference/memory access still requires BI's scoped policy. */
 object LocalAiCaller {
+    @Suppress("DEPRECATION")
     internal fun signer(context: Context, pkg: String): String? = runCatching {
-        context.packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
-            .signingInfo?.apkContentsSigners?.map { certificate ->
-                java.security.MessageDigest.getInstance("SHA-256").digest(certificate.toByteArray())
-                    .joinToString("") { "%02x".format(it.toInt() and 255) }
-            }?.sorted()?.takeIf { it.isNotEmpty() }?.joinToString(":")
+        val manager = context.packageManager
+        val certificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            manager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+        } else {
+            manager.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures
+        }
+        certificates?.map { certificate ->
+            java.security.MessageDigest.getInstance("SHA-256").digest(certificate.toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+        }?.sorted()?.takeIf { it.isNotEmpty() }?.joinToString(":")
     }.getOrNull()
 
     fun packageForUid(context: Context, uid: Int = Binder.getCallingUid()): String {

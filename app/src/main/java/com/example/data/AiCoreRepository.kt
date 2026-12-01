@@ -1016,22 +1016,22 @@ class AiCoreRepository(
         registerClient(packageName)
         val policy = clientPolicyDao.getPolicyForPackage(packageName)
             ?: return false to "Approve this app in Better Intelligence > Apps first"
-            if (policy.isBlocked) {
-                return Pair(false, "Package [$packageName] is explicitly blocked by Better Intelligence security policy.")
-            }
-            if (!policy.isWhitelisted) {
-                return Pair(false, "Package [$packageName] has not been granted IPC inference permissions.")
-            }
-            val allowed = when (scope) {
-                "INFERENCE" -> policy.allowInference
-                "STRUCTURED_JSON" -> policy.allowInference && policy.allowStructuredJson
-                "APP_CONTEXT" -> policy.allowAppContext
-                "READ_MEMORY" -> policy.allowReadMemory
-                "WRITE_MEMORY" -> policy.allowWriteMemory
-                else -> TaskAccess.entries.firstOrNull { it.bit != 0 && it.name == scope }
-                    ?.let { policy.taskScopes and it.bit != 0 } == true
-            }
-            if (!allowed) return false to "Scope Denied: Access to $scope is disabled in Apps"
+        if (policy.isBlocked) {
+            return Pair(false, "Package [$packageName] is explicitly blocked by Better Intelligence security policy.")
+        }
+        if (!policy.isWhitelisted) {
+            return Pair(false, "Package [$packageName] has not been granted IPC inference permissions.")
+        }
+        val allowed = when (scope) {
+            "INFERENCE" -> policy.allowInference
+            "STRUCTURED_JSON" -> policy.allowInference && policy.allowStructuredJson
+            "APP_CONTEXT" -> policy.allowAppContext
+            "READ_MEMORY" -> policy.allowReadMemory
+            "WRITE_MEMORY" -> policy.allowWriteMemory
+            else -> TaskAccess.entries.firstOrNull { it.bit != 0 && it.name == scope }
+                ?.let { policy.taskScopes and it.bit != 0 } == true
+        }
+        if (!allowed) return false to "Scope Denied: Access to $scope is disabled in Apps"
 
         return Pair(true, "OK")
     }
