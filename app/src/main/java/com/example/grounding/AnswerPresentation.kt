@@ -54,7 +54,7 @@ object AnswerPresentation {
                 return table + parts.filter { it !in facts }.joinToString("\n\n", prefix = if (parts.size > facts.size) "\n\n" else "")
             }
         }
-        return parts.joinToString("\n\n") { if (it in facts && !it.startsWith("- ") && !Regex("^\\d+[.)]\\s+").containsMatchIn(it)) "- $it" else it }
+        return parts.joinToString("\n\n")
     }
 }
 

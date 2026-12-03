@@ -66,7 +66,8 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
     val maxSearchAttempts: Int = 3,
     private val configuredProviders: suspend (WebFetcher) -> List<ConfiguredDiscovery> = { emptyList() },
     private val configuredFallback: suspend (WebFetcher) -> List<ConfiguredDiscovery> = { emptyList() },
-    private val confirmAcrossProviders: Boolean = false) : SearchProvider {
+    private val confirmAcrossProviders: Boolean = false,
+    private val allowSnippetFallback: Boolean = false) : SearchProvider {
     private val robots = ResearchRobots(fetcher)
     private val discoveryCircuits = mutableMapOf<String, DiscoveryCircuit>()
     private val biIndex = BiDiscovery(fetcher, robots, discoveryAllowed, timeouts)
@@ -105,7 +106,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             }
         }
         val configured = configuredProviders(apiTransport) +
-            listOf(ConfiguredDiscovery("Exa", discoveryOverride ?: ExaDiscovery(transport, discoveryAllowed, timeouts))) +
+            listOf(ConfiguredDiscovery("Exa", discoveryOverride ?: ExaDiscovery(transport, discoveryAllowed, timeouts, includeSnippets = allowSnippetFallback))) +
             alternativeProviders + configuredFallback(apiTransport)
         val discovery = DiscoveryChain(configured, timeouts, discoveryCircuits, discoveryAllowed, confirmAcrossProviders)
         var providerFailure: ResearchFailure? = null
@@ -172,8 +173,24 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         val seen = mutableSetOf<String>()
         val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val domains = mutableMapOf<String, Int>()
-        val reads = Semaphore(2)
+        val reads = Semaphore(4)
         val childReads = java.util.concurrent.atomic.AtomicInteger(2)
+        val fallbackExcerpts = java.util.Collections.synchronizedList(mutableListOf<EvidenceSource>())
+        fun recordSnippetFallback(candidate: ResearchCandidate) {
+            if (!allowSnippetFallback || candidate.snippet.length < 80 || !GroundingPolicy.publicHttpsUrl(candidate.url)) return
+            val canonical = runCatching { HtmlDiscovery.canonicalUrl(candidate.url) }.getOrNull() ?: return
+            fallbackExcerpts += EvidenceSource(
+                id = 0,
+                title = candidate.title.ifBlank { canonical }.take(200),
+                url = canonical,
+                excerpt = candidate.snippet,
+                retrievedAt = System.currentTimeMillis(),
+                updatedAt = candidate.publishedAt,
+                kind = "SEARCH_EXCERPT",
+                dateKind = if (candidate.publishedAt.isNotBlank()) "PUBLISHED" else "",
+                discoveryProvider = candidate.provider
+            )
+        }
         fun admitChild(url: String, reserveVenueProfile: Boolean = false): Boolean = synchronized(childReads) {
             val reserve = if (reserveVenueProfile && plan.event != null) 1 else 0
             if (childReads.get() <= reserve || !attempted.add(HtmlDiscovery.canonicalUrl(url))) false
@@ -221,10 +238,10 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             .filter { domains.getOrDefault(domain(it.url), 0) < 2 }
             // Reserve reads for one focused reformulation when broad election
             // coverage has not yet supplied the count/status the question needs.
-            .take(minOf((8 - readCount).coerceAtLeast(0), if (readCount == 0 && (FactualResearch.needsAnswerFocus(activeQuestion) || activePlan.event != null) && activePlan.searches.size > 1) 4 else 8))
+            .take(minOf((8 - readCount).coerceAtLeast(0), if (readCount == 0 && (FactualResearch.needsAnswerFocus(activeQuestion) || activePlan.event != null) && activePlan.searches.size > 1) 5 else 8))
         if (ordered.isNotEmpty()) progress(ResearchStage.READING)
         // Read in waves: stop after enough evidence instead of fetching every result.
-        for (wave in ordered.chunked(2)) {
+        for (wave in ordered.chunked(4)) {
             if (!deadline.permits()) break
             val admitted = wave.filter { attempted.add(HtmlDiscovery.canonicalUrl(it.url)) && domains.merge(domain(it.url), 1, Int::plus)!! <= 2 }
             readCount += admitted.size
@@ -280,9 +297,11 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                         .also { finished = true }
                     }
                     if (!finished) { readTimeouts.incrementAndGet(); publisherFailures += ResearchFailure.PUBLISHER_TIMEOUT; access.merge("PUBLISHER_TIMEOUT", 1, Int::plus) }
-                    result ?: retained ?: candidate.instantAnswer?.takeIf {
+                    val finalSource = result ?: retained ?: candidate.instantAnswer?.takeIf {
                         LegacyTopicEvidence.summaryAllowed(activeQuestion) && EvidenceRanking.acceptable(it, activePlan)
                     }
+                    if (finalSource == null) recordSnippetFallback(candidate)
+                    finalSource
                 }
             } }.awaitAll().filterNotNull()
             fetched.forEach { if (seen.add(it.url)) sources += it }
@@ -339,10 +358,18 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                 if (sources.isNotEmpty()) activeRankingPlan = fallbackPlan
             }
         }
+        if (allowSnippetFallback && explicit.isEmpty() && sources.size < 2 && fallbackExcerpts.isNotEmpty()) {
+            val extra = fallbackExcerpts.toList()
+                .distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
+                .filter { HtmlDiscovery.canonicalUrl(it.url) !in seen && EvidenceRanking.acceptable(it, activeRankingPlan) }
+                .sortedByDescending { EvidenceRanking.score(it, activeRankingPlan) }
+                .take((3 - sources.size).coerceAtLeast(1))
+            extra.forEach { if (seen.add(it.url)) sources += it }
+        }
         progress(ResearchStage.COMPARING)
         val semantic = localRanking?.invoke(question, sources).orEmpty()
         val orderedSources = if (activeRankingPlan.event == null) sources.sortedByDescending { EvidenceRanking.score(it, activeRankingPlan) + semantic.getOrDefault(it.url, 0.0) } else sources
-        val ranked = EvidenceRanking.select(orderedSources, activeRankingPlan, localScores = semantic)
+        val ranked = EvidenceRanking.select(orderedSources, activeRankingPlan, limit = if (confirmAcrossProviders) 5 else 4, localScores = semantic)
         val selected = if (activeRankingPlan.event != null && EventAnswer.candidates(activeRankingPlan.event, ranked, clock.instant()).isEmpty()) emptyList() else ranked
         val failure = when {
             selected.isNotEmpty() -> null

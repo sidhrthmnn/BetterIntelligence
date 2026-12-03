@@ -3,7 +3,7 @@ package com.example.grounding
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 data class ResearchCandidate(val url: String, val title: String, val routingHint: String = "", val provider: String = "",
-    val instantAnswer: EvidenceSource? = null)
+    val instantAnswer: EvidenceSource? = null, val snippet: String = "", val publishedAt: String = "")
 enum class DiscoveryState { FOUND, EMPTY, BLOCKED, UNAVAILABLE, TIMEOUT, RATE_LIMITED, NETWORK_UNAVAILABLE, MALFORMED }
 data class DiscoveryResult(val candidates: List<ResearchCandidate>, val state: DiscoveryState,
     val attempts: Int = 1, val durationMs: Long = 0, val httpCategory: String = "", val retryAfterMs: Long = 0) {

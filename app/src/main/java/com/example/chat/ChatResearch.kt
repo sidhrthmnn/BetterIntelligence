@@ -43,9 +43,9 @@ internal class ChatResearch(private val coordinator: GroundingCoordinator, priva
             return ChatOutput(recovery.notice.ifBlank { evidence.notice }, status = "WEB_UNAVAILABLE")
         }
 
-        // Deterministic event and exact-data answers avoid a model load.
+        // Only deterministic event schedules bypass LLM synthesis; general queries always synthesize cleanly.
         val extracted = EvidenceAnswer.resolve("", evidence.sources, route.question)
-        val answer = if (extracted.support == AnswerSupport.CITED && extracted.sourceExtract) {
+        val answer = if (EventQuery.parse(route.question) != null && extracted.support == AnswerSupport.CITED && extracted.sourceExtract) {
             report(evidence, extracted)
             ChatOutput(extracted.text, sources = evidence.sources, status = "SOURCE_EXCERPTS")
         } else {

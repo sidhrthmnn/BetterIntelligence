@@ -57,13 +57,32 @@ internal class ChatInference(private val repository: AiCoreRepository, private v
             val extensions = listOf(historySummary, memory).filter(String::isNotBlank).joinToString("\n\n")
             val augmentedSystem = if (counter(system) + counter(extensions) + counter(question) < context / 2 && extensions.isNotBlank())
                 "$system\n\n$extensions" else system
-            val output = ChatResponseBudget.initial(if (deep) 768 else defaults.maxTokens.coerceAtLeast(384), context)
-            val inputBudget = (context - 112 - output - counter(augmentedSystem)).coerceAtLeast(0)
-            val prepared = GroundingPolicy.prepareEvidence(question, evidence, minOf(7500, inputBudget * 5), inputBudget, counter)
+            val baseMaxTokens = if (grounded) {
+                maxOf(if (deep) 1024 else 512, defaults.maxTokens)
+            } else {
+                if (deep) 768 else defaults.maxTokens.coerceAtLeast(384)
+            }
+            val output = ChatResponseBudget.initial(baseMaxTokens, context)
+            val rawInputBudget = (context - 112 - output - counter(augmentedSystem)).coerceAtLeast(0)
+            val groundedHistory = if (grounded && context >= 1024 && history.isNotEmpty()) {
+                val safeTurns = ChatAnswerPolicy.history(history.takeLast(4), grounded = true)
+                val evidenceReserve = (context * 45) / 100
+                val historyBudget = (rawInputBudget - evidenceReserve).coerceAtLeast(0)
+                if (historyBudget >= 96 && (rawInputBudget - evidenceReserve - counter(question)) >= 96) {
+                    ConversationContext.history(
+                        safeTurns, question, augmentedSystem, context, output + evidenceReserve, counter
+                    ).takeIf { chosen ->
+                        chosen.sumOf { counter(it.content) + 12 } <= historyBudget
+                    }.orEmpty()
+                } else emptyList()
+            } else emptyList()
+            val historyTokens = if (groundedHistory.isEmpty()) 0 else groundedHistory.sumOf { counter(it.content) + 12 }
+            val inputBudget = (rawInputBudget - historyTokens).coerceAtLeast(0)
+            val prepared = GroundingPolicy.prepareEvidence(question, evidence, minOf(9500, inputBudget * 5), inputBudget, counter)
             if (grounded && prepared.sources.isEmpty()) return@task ChatOutput("", model.name)
             val input = document?.prompt(question, inputBudget, counter) ?: prepared.prompt
             if (counter(input) > inputBudget) throw TaskFailure("CONTEXT", "This message is too long for the model. Shorten it or increase context in Advanced settings.")
-            val contextTurns = if (grounded) emptyList() else ConversationContext.history(history, input, augmentedSystem, context, output, counter)
+            val contextTurns = if (grounded) groundedHistory else ConversationContext.history(history, input, augmentedSystem, context, output, counter)
             repository.clientRequests.phase("PROCESSING")
             phase(if (grounded) "Preparing your answer…" else "Writing your answer…")
             val settingsBackend = settings.backend.takeUnless { it == com.example.engine.ProcessingMode.AUTO }

@@ -54,12 +54,15 @@ class DiscoveryChain(private val providers: List<ConfiguredDiscovery>, private v
             // trailing failure. Empty/failed primaries do not suppress fallback.
             if (result.candidates.any { query.candidateRelevant("${it.title} ${it.url}", it.routingHint) &&
                     !ExactIdentity.urlConflicts(query.question, it.url) }) contributing++
-            if (contributing >= if (corroborate) 2 else 1) break
+            val relevantFound = found.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }.count {
+                query.candidateRelevant("${it.title} ${it.url}", it.routingHint) && !ExactIdentity.urlConflicts(query.question, it.url)
+            }
+            if (contributing >= (if (corroborate) 2 else 1) && relevantFound >= 3) break
             // One provider's DNS/network failure does not establish that another
             // configured host is unreachable. The shared deadline bounds both.
         }
         return last.copy(candidates = found.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
-            .sortedByDescending { query.score("${it.title} ${it.url} ${it.routingHint}") }.take(12),
+            .sortedByDescending { query.score("${it.title} ${it.url} ${it.routingHint}") }.take(14),
             state = if (found.isNotEmpty()) DiscoveryState.FOUND else last.state, attempts = attempts.coerceAtLeast(1))
     }
 }

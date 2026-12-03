@@ -6,16 +6,51 @@ data class CheckedAnswer(val text: String, val support: AnswerSupport, val claim
 
 /** Conservative, deterministic evidence checks, NOT general semantic entailment
  * or a guarantee that a publisher is correct. Each surviving claim must match
- * one cited passage; values cannot be pooled across unrelated sources/subjects. */
+ * one cited passage (or corroborated cited sources); values cannot be pooled across unrelated subjects. */
 object ClaimVerification {
     private val marker = Regex("\\[(\\d+(?:,\\s*\\d+)*)]")
     private val url = Regex("(?i)https?://[^\\s)>]+")
     private val negative = Regex("(?i)\\b(?:not|no|never|cannot|can't|doesn't|don't|unavailable|unsupported|without|neither|lacks|lacking|unable|rejects?|rejected|denies|excludes?|disallows?|forbids?|isn't|aren't|won't|didn't|wasn't|weren't)\\b")
+    private val explicitCountry = Regex("\\b(US|USA|UK|EU|AU|CA|IN|JP|DE|FR|United States|United Kingdom|Britain)\\b")
     private val comparator = Regex("(?i)\\b(?:faster|slower|better|worse|higher|lower|more|less)\\s+(?:\\w+\\s+){0,2}than\\b")
-    private val ignored = ResearchQuery.words("a an the is are was were be been being it its this that these those they their for of on in with and or to from by as at can could does do has have use uses used require requires required support supports supported source sources according also only about both however therefore information available unavailable not no cannot which who what when where how than")
+    private val ignored = ResearchQuery.words(
+        "a an the is are was were be been being it its this that these those they their for of on in with and or to from by as at can could does do has have use uses used require requires required support supports supported source sources according also only about both however therefore information available unavailable not no cannot which who what when where how than " +
+            "additionally overall generally typically mainly notably key major feature features include includes including included offer offers offered provide provides provided allow allows allowed enable enables enabled make makes made help helps helped bring brings brought means known called such well very much many several various different new based report reports reported state states stated note notes noted highlight highlights highlighted mention mentions mentioned describe describes described focus focuses focused accordingly furthermore moreover specifically particularly essentially"
+    )
+    private val genericStarterWords = ResearchQuery.words(
+        "a an the by in on at to of for as from with into onto per via and or but nor yet so " +
+            "it its this that these those they them their he she his her we our you your " +
+            "if when while although though however therefore thus hence moreover furthermore additionally " +
+            "overall generally typically usually normally often sometimes always never"
+    )
     private val uncertainty = Regex("(?i)^(?:I (?:cannot|can't|couldn't)|(?:The )?(?:sources?|evidence) (?:do not|does not|don't|doesn't)|There (?:is|are) (?:not enough|insufficient))")
     private fun terms(text: String): Set<String> = ResearchQuery.words(marker.replace(text, "")) - ignored
     private fun prose(text: String) = text.replace(Regex("(?m)^\\s*(?:[-*]|\\d{1,2}[.)])\\s+"), "").trim()
+
+    private fun lexicalStem(token: String): String = when {
+        token.length >= 8 && token.endsWith("ations") -> token.dropLast(6)
+        token.length >= 7 && token.endsWith("ation") -> token.dropLast(5)
+        token.length >= 7 && token.endsWith("ments") -> token.dropLast(5)
+        token.length >= 6 && token.endsWith("ment") -> token.dropLast(4)
+        token.length >= 7 && token.endsWith("ness") -> token.dropLast(4)
+        token.length >= 6 && token.endsWith("ably") -> token.dropLast(4)
+        token.length >= 6 && token.endsWith("able") -> token.dropLast(4)
+        token.length >= 6 && token.endsWith("izes") -> token.dropLast(3)
+        token.length >= 5 && token.endsWith("ize") -> token.dropLast(2)
+        token.length >= 5 && token.endsWith("ise") -> token.dropLast(2)
+        token.length >= 6 && token.endsWith("ly") -> token.dropLast(2)
+        else -> token
+    }
+
+    private fun lexicalTokens(text: String): Set<String> =
+        ClaimLanguage.words(terms(text).joinToString(" ")).map(::lexicalStem).toSet()
+
+    private fun localePresent(token: String, scopedWords: Set<String>): Boolean = when (token.lowercase()) {
+        "us", "usa", "united states" -> "us" in scopedWords || "usa" in scopedWords || ("united" in scopedWords && "states" in scopedWords)
+        "uk", "united kingdom", "britain" -> "uk" in scopedWords || "britain" in scopedWords || ("united" in scopedWords && "kingdom" in scopedWords)
+        else -> token.lowercase() in scopedWords
+    }
+
     fun sentences(text: String, limit: Int = 40): List<String> {
         val normalized = text.replace(Regex("(?m)^\\s*\\d{1,2}[.)]\\s+"), "")
             .replace(Regex("([.!?])\\s+(\\[\\d+(?:,\\s*\\d+)*])"), "$2$1")
@@ -37,6 +72,7 @@ object ClaimVerification {
         val contextOnly = sources.filter { EvidenceRanking.contextOnly(it, plan) }.map { it.id }.toSet()
         val comparison = ResearchIntent.COMPARISON in plan.intents && entities.size >= 2
         var sectionSubject: String? = null
+        var establishedSubject = false
         val claims = sentences(CitationSupport.normalize(text).replace("\u0000", "")).map { line ->
             var ids = marker.findAll(line).flatMap { it.groupValues[1].split(',').asSequence().map(String::trim).mapNotNull(String::toIntOrNull) }.toSet()
             val plain = prose(marker.replace(line, ""))
@@ -50,15 +86,18 @@ object ClaimVerification {
             val missingSubject = comparison && entities.none { entity -> ResearchQuery.words(entity).all { it in ResearchQuery.words(plain) } }
             val inherited = !isHeading && sectionSubject != null && (missingSubject || sectionSubject in setOf("CPU", "GPU", "NPU"))
             val body = if (inherited) "$sectionSubject — $plain" else plain
+            val questionSubjects = ResearchPlanner.subjects(question)
+            val bodyHasQuestionSubjects = questionSubjects.all { ClaimLanguage.words(body).containsAll(ClaimLanguage.words(it)) }
             val missingCitation = ids.isEmpty()
             // Missing syntax is recoverable only after the full claim passes
             // the very same per-source checks as an explicitly cited claim.
             if (missingCitation && !isHeading && !uncertainty.containsMatchIn(body) && EvidenceRanking.conflicts(sources).isEmpty() &&
-                ResearchPlanner.subjects(question).all { ClaimLanguage.words(body).containsAll(ClaimLanguage.words(it)) }) {
+                (bodyHasQuestionSubjects || (!comparison && establishedSubject && questionSubjects.size == 1))) {
+                val recoverClaim = if (bodyHasQuestionSubjects || questionSubjects.isEmpty()) body else "${questionSubjects.first()} — $body"
                 sources.firstOrNull { source ->
                     val found = ResearchQuery.words(source.title + " " + source.excerpt) + EvidenceRanking.localeWords(source.url)
-                    (comparison || ResearchPlanner.subjects(question).all { entity -> ResearchQuery.words(entity).all { it in found } }) &&
-                        failure(body, source, entities, ResearchQuery.isCurrentIncumbentQuery(question), source.id in contextOnly) == null
+                    (comparison || questionSubjects.all { entity -> ResearchQuery.words(entity).all { it in found } }) &&
+                        failure(recoverClaim, source, entities, ResearchQuery.isCurrentIncumbentQuery(question), source.id in contextOnly) == null
                 }?.let { ids = setOf(it.id) }
             }
             val renderedBase = if (inherited) "$sectionSubject — ${prose(line)}" else line
@@ -76,18 +115,44 @@ object ClaimVerification {
                 Regex("(?i)\\b(?:the following|as follows|listed below|two parts)\\b").containsMatchIn(body) && !body.substringAfter(':', "").any { it.isLetterOrDigit() } -> "Incomplete referential claim"
                 Regex("(?i)\\bI (?:have |just )?(?:accessed|opened|downloaded|sent|installed|contacted|browsed)\\b").containsMatchIn(body) -> "Unperformed tool action"
                 url.findAll(line).any { match -> sources.none { it.id in ids && it.url == match.value.trimEnd('.', ',') } } -> "Unprovided URL"
-                ids.mapNotNull(byId::get).map { source ->
-                    val found = ResearchQuery.words(source.title + " " + source.excerpt) + EvidenceRanking.localeWords(source.url)
-                    val requestedSubject = comparison || ResearchPlanner.subjects(question).all { entity -> ResearchQuery.words(entity).all { it in found } }
-                    val mismatch = failure(body, source, entities, ResearchQuery.isCurrentIncumbentQuery(question), source.id in contextOnly)
-                    if (!requestedSubject) failures += "Entity mismatch" else if (mismatch != null) failures += mismatch
-                    val supported = requestedSubject && mismatch == null
-                    if (supported) supportingIds += source.id
-                    supported
-                }.none { it } -> failures.firstOrNull() ?: "Lexical mismatch"
-                else -> "Passage checks passed"
+                else -> {
+                    val citedSources = ids.mapNotNull(byId::get)
+                    citedSources.forEach { source ->
+                        val found = ResearchQuery.words(source.title + " " + source.excerpt) + EvidenceRanking.localeWords(source.url)
+                        val requestedSubject = comparison || questionSubjects.all { entity -> ResearchQuery.words(entity).all { it in found } }
+                        val mismatch = failure(body, source, entities, ResearchQuery.isCurrentIncumbentQuery(question), source.id in contextOnly)
+                        if (!requestedSubject) failures += "Entity mismatch" else if (mismatch != null) failures += mismatch
+                        if (requestedSubject && mismatch == null) supportingIds += source.id
+                    }
+                    // Allow legitimate multi-source synthesis sentences when individual sources fail only
+                    // because the sentence combines verified details across >= 2 cited sources.
+                    if (supportingIds.isEmpty() && citedSources.size >= 2 &&
+                        failures.all { it in setOf("Lexical mismatch", "Entity mismatch") }) {
+                        val clauses = body.split(Regex(",?\\s+(?:and|but|whereas|while)\\s+|;\\s*"))
+                            .map(String::trim)
+                            .filter(String::isNotBlank)
+                        if (clauses.size >= 2) {
+                            val clauseMatches = clauses.map { clause ->
+                                citedSources.filter { src ->
+                                    failure(clause, src, entities, ResearchQuery.isCurrentIncumbentQuery(question), src.id in contextOnly) == null
+                                }.map { it.id }.toSet()
+                            }
+                            val matchedIds = clauseMatches.flatten().toSet()
+                            val combinedWords = ResearchQuery.words(citedSources.joinToString(" ") { "${it.title} ${it.excerpt}" }) +
+                                citedSources.flatMap { EvidenceRanking.localeWords(it.url) }
+                            val subjectOk = comparison || questionSubjects.all { entity ->
+                                ResearchQuery.words(entity).all { it in combinedWords }
+                            }
+                            if (subjectOk && clauseMatches.all { it.isNotEmpty() } && matchedIds.size >= 2) {
+                                supportingIds += matchedIds
+                            }
+                        }
+                    }
+                    if (supportingIds.isEmpty()) failures.firstOrNull() ?: "Lexical mismatch" else "Passage checks passed"
+                }
             }
             if (reason == "Passage checks passed") {
+                if (bodyHasQuestionSubjects) establishedSubject = true
                 ids = supportingIds.toSet()
                 var inserted = false
                 rendered = marker.replace(rendered) {
@@ -100,6 +165,7 @@ object ClaimVerification {
         val factual = claims.filter { it.reason !in setOf("Heading", "Explicit uncertainty") }
         val accepted = factual.filter { it.supported }
         if (accepted.isEmpty()) return CheckedAnswer(GroundingPolicy.unavailableAnswer, AnswerSupport.INSUFFICIENT, claims)
+        val rejectedClaims = claims.filter { !it.supported && it.reason != "Empty claim" }
         val rejected = claims.any { !it.supported }
         // Keep self-contained supported sentences; a pronoun-only survivor could
         // refer to the removed claim and reverse its meaning. Omit it as well.
@@ -108,7 +174,11 @@ object ClaimVerification {
         if (kept.none { it.reason == "Passage checks passed" })
             return CheckedAnswer(GroundingPolicy.unavailableAnswer, AnswerSupport.INSUFFICIENT, claims)
         val answer = kept.joinToString("\n\n") { it.text }
-        return CheckedAnswer(if (rejected) "$answer\n\nSome details were omitted because the supplied evidence did not support them." else answer,
+        val warnOmission = rejected && (
+            rejectedClaims.size * 2 >= factual.size ||
+                rejectedClaims.any { it.reason !in setOf("Missing citation", "Lexical mismatch") }
+            )
+        return CheckedAnswer(if (warnOmission) "$answer\n\nSome details were omitted because the supplied evidence did not support them." else answer,
             if (rejected) AnswerSupport.PARTIAL else AnswerSupport.CITED, claims)
     }
 
@@ -123,21 +193,44 @@ object ClaimVerification {
             val exampleContext = financeExample(block)
             val heading = lines.firstOrNull()?.takeIf { lines.size > 1 && it.length < 150 && !it.endsWith('.') &&
                 entities.count { entity -> ResearchQuery.words(entity).all { word -> word in ResearchQuery.words(it) } } <= 1 }
-            sentences(if (heading != null) lines.drop(1).joinToString(if (entities.count { entity -> ResearchQuery.words(block).containsAll(ResearchQuery.words(entity)) } > 1) "\n" else " ") else block).flatMap { sentence ->
+            val sentencePassages = sentences(if (heading != null) lines.drop(1).joinToString(if (entities.count { entity -> ResearchQuery.words(block).containsAll(ResearchQuery.words(entity)) } > 1) "\n" else " ") else block).flatMap { sentence ->
                 val subject = Regex("^([\\p{L}][\\p{L}\\p{N} ._-]{0,45}?)\\s+(?i:does|is|has|supports?|requires?)\\b").find(sentence)?.groupValues?.get(1).orEmpty()
                 sentence.split(Regex("(?i)\\s+(?:but|whereas|although)\\s+|;\\s*")).mapIndexed { index, clause ->
                     (heading?.plus("\n") ?: "") + (if (exampleContext) "Representative example\n" else "") +
                         (if (index > 0 && subject.isNotEmpty()) "$subject " else "") + clause
                 }
             }
+            val dottedNormalizedBlock = Regex("\\b([A-Z][\\p{L}\\p{N}]+)\\.([A-Z][\\p{L}\\p{N}]+)\\b")
+                .replace(block, "$1 $2")
+            val subjectBacked = ResearchPlanner.subjects(dottedNormalizedBlock) +
+                sentences(block).mapNotNull { sentence ->
+                    Regex("^\\s*(CPU|GPU|NPU)\\b").find(sentence)?.groupValues?.get(1)
+                        ?: Regex("(?i)\\bBackend:\\s*(CPU|GPU|NPU)\\b").find(sentence)?.groupValues?.get(1)
+                }
+            val rawBlockEntities = subjectBacked
+                .map { ResearchQuery.words(it) - genericStarterWords }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val blockAllEntities = rawBlockEntities.filter { words ->
+                rawBlockEntities.none { other -> other.size > words.size && other.containsAll(words) }
+            }
+            val bodyBlock = if (heading != null) lines.drop(1).joinToString(" ") else block
+            val blockSentences = sentences(bodyBlock)
+            val uniformPolarity = sentencePassages.map { negative.containsMatchIn(it) }.distinct().size == 1
+            val hasContrast = Regex("(?i)\\b(?:but|whereas|although|however|except)\\b").containsMatchIn(bodyBlock)
+            if (blockAllEntities.size <= 1 && blockSentences.size >= 2 && uniformPolarity && !hasContrast && block.length <= 900 && !exampleContext) {
+                sentencePassages + ((heading?.plus("\n") ?: "") + bodyBlock)
+            } else {
+                sentencePassages
+            }
         }.filter { passage ->
             val scoped = ResearchQuery.words(passage + " " + source.title) + EvidenceRanking.localeWords(source.url)
             subjects.all { entity -> ResearchQuery.words(entity).all { it in scoped } }
         }
+        val requested = lexicalTokens(claim)
         val failures = passages.map { passage ->
-            val evidence = ClaimLanguage.words(terms(passage).joinToString(" ")) + EvidenceRanking.localeWords(source.url)
-            val requested = ClaimLanguage.words(terms(claim).joinToString(" "))
-            val lexical = requested.isNotEmpty() && requested.count { it in evidence }.toDouble() / requested.size >= .65
+            val evidence = lexicalTokens(passage) + EvidenceRanking.localeWords(source.url)
+            val lexical = requested.isEmpty() || requested.count { it in evidence }.toDouble() / requested.size >= .45
             val scopedWords = ResearchQuery.words(passage) + EvidenceRanking.localeWords(source.url)
             val named = ClaimLanguage.entities(claim).all { entity -> ResearchQuery.words(entity).all { it in scopedWords } }
             val namesPresent = subjects.all { entity ->
@@ -145,6 +238,7 @@ object ClaimVerification {
                 // product's row. Require subjects in the actual passage.
                 ResearchQuery.words(entity).all { it in scopedWords }
             }
+            val localeMatches = explicitCountry.findAll(claim).all { localePresent(it.value, scopedWords) }
             val polarity = negative.containsMatchIn(claim) == negative.containsMatchIn(passage)
             val quantitiesMatch = quantities(passage).containsAll(units)
             val numbersMatch = CitationSupport.supportsNumbers("$claim [${source.id}]", listOf(source.copy(title = "", excerpt = passage)))
@@ -176,7 +270,7 @@ object ClaimVerification {
                 (sameRelation && order) || ClaimLanguage.relationshipMatches(claim, passage) && Regex("(?i)\\b(?:faster|slower) than\\b").containsMatchIn(claim)
             } ?: true
             val reason = when {
-                !named || !namesPresent -> "Entity mismatch"
+                !named || !namesPresent || !localeMatches -> "Entity mismatch"
                 !polarity -> "Polarity mismatch"
                 !quantitiesMatch || !numbersMatch -> "Numerical mismatch"
                 !qualifications || !ClaimLanguage.periodsPresent(claim, passage) -> "Qualification mismatch"

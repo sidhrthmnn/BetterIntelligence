@@ -31,13 +31,22 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private val repository = AiCoreRepository.getInstance(application)
     private val prefs = repository.preferencesRepository
     private val inference = ChatInference(repository, application.packageName)
+    private val ranker = com.example.engine.LocalEmbeddingRanker(application)
     internal val providers = ProviderSettings(application)
     private fun coordinator(deep: Boolean): GroundingCoordinator {
         val limit = if (deep) 60_000L else 48_000L
         val times = ResearchTimeouts(overallMs = limit)
-        return GroundingCoordinator(mapOf(SearchProviderId.WEB to PublicWebResearch(discoveryAllowed = { prefs.webAllowed.first() },
-            researchBudgetMs = limit, timeouts = times, maxSearchAttempts = if (deep) 5 else 3,
-            configuredProviders = providers::preferred, configuredFallback = providers::fallback, confirmAcrossProviders = deep)), times)
+        return GroundingCoordinator(mapOf(SearchProviderId.WEB to PublicWebResearch(
+            discoveryAllowed = { prefs.webAllowed.first() },
+            researchBudgetMs = limit,
+            timeouts = times,
+            localRanking = { q, sources -> ranker.scores(q, sources) },
+            maxSearchAttempts = if (deep) 5 else 3,
+            configuredProviders = providers::preferred,
+            configuredFallback = providers::fallback,
+            confirmAcrossProviders = deep,
+            allowSnippetFallback = true
+        )), times)
     }
     private val research = ChatResearch(coordinator(false), coordinator(true))
     private val mutableComposer = MutableStateFlow(ChatComposerState())
@@ -239,7 +248,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                     failed = false, expectedGeneration = diagnosticsEpoch)
             }
         }) { researchedQuestion, sources ->
-            inference.generate(researchedQuestion, emptyList(), "", sources, null, mode == ChatMode.DEEP, ::phase) {}
+            inference.generate(researchedQuestion, turns, "", sources, null, mode == ChatMode.DEEP, ::phase) {}
         }
         if (route.path == AnswerPath.CLARIFICATION) return ChatOutput(route.clarification, status = "NEEDS_SUBJECT")
         if (route.path == AnswerPath.WEB_GROUNDED && route.researchAllowed) return web(route)

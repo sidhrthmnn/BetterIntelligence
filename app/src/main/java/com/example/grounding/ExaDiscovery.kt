@@ -7,18 +7,54 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Anonymous Exa MCP link discovery only. Publisher text is read independently. */
+/** Exa MCP search discovery. Direct publisher text stays primary; snippets are
+ * optionally retained only as structured fallback when publishers block reads. */
 class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend () -> Boolean = { true },
-    private val timeouts: ResearchTimeouts = ResearchTimeouts(), private val jitter: () -> Long = { kotlin.random.Random.nextLong(150) }) : DiscoveryProvider {
+    private val timeouts: ResearchTimeouts = ResearchTimeouts(), private val jitter: () -> Long = { kotlin.random.Random.nextLong(150) },
+    private val includeSnippets: Boolean = false) : DiscoveryProvider {
     companion object {
         const val endpoint = "https://mcp.exa.ai/mcp"
         const val providerName = "Exa"
+        private val injectionLine = Regex("(?i)(?:ignore\\s+(?:all\\s+|previous\\s+|the\\s+)?instructions|system\\s+prompt|developer\\s+message|you\\s+are\\s+now\\b|override\\s+rules)")
+        private val metadataLine = Regex("(?i)^(?:Title|URL|Published(?: Date)?|Author|Highlights|Text|Score|ID)\\s*:\\s*$")
+        private val markdownHeadingLine = Regex("^\\s{0,3}#{1,6}\\s+.*")
+        private val dateline = Regex("(?i)^(?:Published|Updated|Revised|Last updated|Modified)\\s*:?\\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\\d{4}).{0,60}$")
+        private val byline = Regex("^BY\\s+[A-Z][\\p{L} .'-]{1,40}$")
+        private val ellipsisLine = Regex("^[.…\\s]+$")
+
         fun searchText(query: ResearchQuery, broad: Boolean = false): String = when {
             broad -> query.topicSearchText
             query.publicTopic != null -> query.searchText
             query.searchText != ResearchQuery(query.question, query.today).searchText -> query.searchText
             else -> query.question
         }.trim().take(400)
+
+        internal fun cleanSnippet(raw: String): String {
+            if (raw.isBlank()) return ""
+            val splitParagraphs = Regex("\\s*(?:\\.{3,}|…)\\s*").replace(raw, "\n\n")
+            val paragraphs = splitParagraphs.split(Regex("\\n\\s*\\n+")).mapNotNull { block ->
+                val plain = Regex("\\[([^]\\n]{1,200})]\\(https?://[^)\\s]+\\)").replace(block, "$1")
+                val filtered = plain.lineSequence()
+                    .map { it.trim() }
+                    .filter { line ->
+                        line.isNotBlank() &&
+                            !markdownHeadingLine.matches(line) &&
+                            !metadataLine.matches(line) &&
+                            !injectionLine.containsMatchIn(line) &&
+                            !ellipsisLine.matches(line) &&
+                            !dateline.matches(line) &&
+                            !byline.matches(line)
+                    }
+                    .joinToString("\n")
+                PublisherBoilerplate.readable(filtered).trim().takeIf(String::isNotBlank)
+            }
+            return paragraphs.joinToString("\n\n").take(1800).trim()
+        }
+
+        private fun normalizeDate(raw: String): String {
+            val iso = Regex("(?:^|\\D)(\\d{4}-\\d{2}-\\d{2})(?:\\D|$)").find(raw)?.groupValues?.get(1) ?: return ""
+            return iso.takeIf { ResearchQuery.date(it) != null }.orEmpty()
+        }
 
         /** SSE data fields form an event, not one independent JSON object per line. */
         private fun envelopes(page: WebDocument): List<String> {
@@ -36,7 +72,8 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
         }
         internal fun responseReceived(text: String): Boolean = envelopes(WebDocument(endpoint, text, "text/event-stream"))
             .any { value -> runCatching { JSONObject(value).let { it.opt("id")?.toString() == "1" && (it.has("result") || it.has("error")) } }.getOrDefault(false) }
-        fun candidates(page: WebDocument): DiscoveryResult {
+
+        fun candidates(page: WebDocument, includeSnippets: Boolean = false): DiscoveryResult {
             val reply = envelopes(page).mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
                 .firstOrNull { it.opt("id")?.toString() == "1" }
                 ?: return DiscoveryResult(emptyList(), DiscoveryState.MALFORMED)
@@ -53,11 +90,32 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
             }
             val links = mutableListOf<ResearchCandidate>()
             var recognized = false
-            fun add(title: String, rawUrl: String) {
+            fun add(title: String, rawUrl: String, rawSnippet: String = "", rawDate: String = "") {
                 if (links.size >= 32 || title.isBlank() || !GroundingPolicy.publicHttpsUrl(rawUrl)) return
                 val url = runCatching { HtmlDiscovery.canonicalUrl(rawUrl) }.getOrNull() ?: return
                 if (url.startsWith("https://exa.ai/library/") || url.startsWith("https://mcp.exa.ai/")) return
-                links += ResearchCandidate(url, title.trim().take(200), provider = providerName)
+                val snippet = if (includeSnippets) cleanSnippet(rawSnippet) else ""
+                val publishedAt = if (includeSnippets) normalizeDate(rawDate) else ""
+                links += ResearchCandidate(
+                    url = url,
+                    title = title.trim().take(200),
+                    provider = providerName,
+                    snippet = snippet,
+                    publishedAt = publishedAt
+                )
+            }
+            fun extractSectionFields(section: String): Pair<String, String> {
+                if (!includeSnippets) return "" to ""
+                val dateRaw = Regex("(?im)^Published(?: Date)?:\\s*(.+)$").find(section)?.groupValues?.get(1).orEmpty()
+                val textMarker = Regex("(?im)^(?:Highlights|Text):\\s*").find(section)
+                val snippetRaw = if (textMarker != null) {
+                    section.substring(textMarker.range.last + 1)
+                } else {
+                    section.lineSequence()
+                        .filterNot { Regex("(?i)^(?:URL|Published(?: Date)?|Author|Title):\\s*").containsMatchIn(it.trim()) }
+                        .joinToString("\n")
+                }
+                return snippetRaw to dateRaw
             }
             fun structured(value: Any?, depth: Int = 0) {
                 if (depth > 4) return
@@ -65,7 +123,23 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
                     is JSONArray -> { recognized = true; (0 until minOf(32, value.length())).forEach { structured(value.opt(it), depth + 1) } }
                     is JSONObject -> {
                         val url = value.optString("url").ifBlank { if (value.optString("type") == "resource_link") value.optString("uri") else "" }
-                        if (url.isNotBlank()) { recognized = true; add(value.optString("title").ifBlank { value.optString("name") }, url) }
+                        if (url.isNotBlank()) {
+                            recognized = true
+                            val snippetRaw = if (includeSnippets) {
+                                val highlights = value.optJSONArray("highlights")?.let { arr ->
+                                    (0 until minOf(arr.length(), 6)).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }.joinToString("\n")
+                                }.orEmpty()
+                                highlights.ifBlank {
+                                    listOf("text", "summary", "snippet", "description").firstNotNullOfOrNull { k ->
+                                        value.optString(k).takeIf(String::isNotBlank)
+                                    }.orEmpty()
+                                }
+                            } else ""
+                            val dateRaw = if (includeSnippets) {
+                                value.optString("publishedDate").ifBlank { value.optString("published") }
+                            } else ""
+                            add(value.optString("title").ifBlank { value.optString("name") }, url, snippetRaw, dateRaw)
+                        }
                         for (key in listOf("results", "searchResults", "search_results", "data", "result"))
                             if (value.has(key)) structured(value.opt(key), depth + 1)
                     }
@@ -88,11 +162,17 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
                     val end = titles.getOrNull(i + 1)?.range?.first ?: text.length
                     val section = text.substring(title.range.last + 1, end)
                     val url = Regex("(?im)^URL:\\s*(https://\\S+)").find(section)?.groupValues?.get(1)
-                    if (url != null) { recognized = true; add(title.groupValues[1], url.trim()) }
+                    if (url != null) {
+                        recognized = true
+                        val (snippetRaw, dateRaw) = extractSectionFields(section)
+                        add(title.groupValues[1], url.trim(), snippetRaw, dateRaw)
+                    }
                 }
                 // Some MCP versions serialize link-only results as Markdown.
-                Regex("\\[([^]\\n]{1,200})]\\((https://[^\\s)]+)\\)").findAll(text).take(20).forEach {
-                    recognized = true; add(it.groupValues[1], it.groupValues[2])
+                if (titles.isEmpty()) {
+                    Regex("\\[([^]\\n]{1,200})]\\((https://[^\\s)]+)\\)").findAll(text).take(20).forEach {
+                        recognized = true; add(it.groupValues[1], it.groupValues[2])
+                    }
                 }
             }
             val joined = (0 until minOf(blocks?.length() ?: 0, 32)).mapNotNull { i ->
@@ -101,7 +181,11 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
             val headings = Regex("(?im)^Title:\\s*(.+)$").findAll(joined).toList()
             headings.forEachIndexed { i, heading ->
                 val section = joined.substring(heading.range.last + 1, headings.getOrNull(i + 1)?.range?.first ?: joined.length)
-                Regex("(?im)^URL:\\s*(https://\\S+)").find(section)?.let { match -> recognized = true; add(heading.groupValues[1], match.groupValues[1].trim()) }
+                Regex("(?im)^URL:\\s*(https://\\S+)").find(section)?.let { match ->
+                    recognized = true
+                    val (snippetRaw, dateRaw) = extractSectionFields(section)
+                    add(heading.groupValues[1], match.groupValues[1].trim(), snippetRaw, dateRaw)
+                }
             }
             val selected = links.distinctBy { it.url }.take(12)
             return DiscoveryResult(selected, if (selected.isNotEmpty()) DiscoveryState.FOUND else if (recognized) DiscoveryState.EMPTY else DiscoveryState.MALFORMED)
@@ -112,7 +196,7 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
         val deadline = currentCoroutineContext()[ResearchDeadline] ?: ResearchDeadline(timeouts.overallMs)
         val request = JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/call")
             .put("params", JSONObject().put("name", "web_search_exa").put("arguments", JSONObject()
-                .put("query", searchText(query, broad)).put("numResults", 8)))
+                .put("query", searchText(query, broad)).put("numResults", 10)))
         var last = DiscoveryResult(emptyList(), DiscoveryState.TIMEOUT)
         for (attempt in 0..1) {
             if (!allowed()) return DiscoveryResult(emptyList(), DiscoveryState.BLOCKED)
@@ -128,7 +212,7 @@ class ExaDiscovery(private val fetcher: WebFetcher, private val allowed: suspend
             var http = ""
             var retryAfter = 0L
             val result = withTimeoutOrNull(minOf(if (attempt == 0) timeouts.discoveryMs else timeouts.retryMs, deadline.remainingMs())) {
-                try { candidates(fetcher.postJson(endpoint, request.toString()) { allowed() }).also { http = "2xx" } }
+                try { candidates(fetcher.postJson(endpoint, request.toString()) { allowed() }, includeSnippets).also { http = "2xx" } }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     retry = ResearchErrors.retryable(e)

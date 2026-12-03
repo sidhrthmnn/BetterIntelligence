@@ -27,7 +27,7 @@ object SourceBrief {
         val entities = ResearchPlanner.subjects(ConversationalResearch.weatherResearchQuestion(question))
         val selected = PublicTopics.alignedSources(question, sources).filter { source ->
             val words = ResearchQuery.words(source.title + " " + source.excerpt + " " + source.url)
-            source.kind == "WEB_PAGE" && GroundingPolicy.publicHttpsUrl(source.url) &&
+            source.kind in setOf("WEB_PAGE", "SEARCH_EXCERPT") && GroundingPolicy.publicHttpsUrl(source.url) &&
                 PublicTopics.parse(question)?.sourceMatches(source.title, source.excerpt, source.url, source.publicLanguage) != false &&
                 (PublicTopics.parse(question)?.intent !in setOf(PublicTopicIntent.REVIEW, PublicTopicIntent.RATING) || FactualResearch.usable(source, question)) &&
                 !predictionMarket(source.title, source.url, question) &&
@@ -54,9 +54,16 @@ object SourceBrief {
                             q.terms.count { it in ResearchQuery.words(source.title) } >= minOf(2, q.terms.size))
                 }
             }
-            candidates.maxByOrNull { q.score(it) + FactualResearch.answerFocusScore(it, question, source.url) + ReleaseAnswerScope.focusScore(it, question) + roleReportScore(it, question) + if (PublicQuestionIntent.statusValue(it, question)) 100 else 0 }
-                ?.let { source to it }
-        }.distinctBy { EvidenceRanking.publisher(it.first.url) }.take(2)
+            fun scoreBlock(block: String): Int =
+                q.score(block) + FactualResearch.answerFocusScore(block, question, source.url) +
+                    ReleaseAnswerScope.focusScore(block, question) + roleReportScore(block, question) +
+                    (if (PublicQuestionIntent.statusValue(block, question)) 100 else 0) +
+                    (if (FactualResearch.isCasting(question) && FactualResearch.castingRelation(block)) 120 else 0)
+            candidates.maxByOrNull(::scoreBlock)?.let { Triple(source, it, scoreBlock(it)) }
+        }.sortedByDescending { it.third }
+            .distinctBy { EvidenceRanking.publisher(it.first.url) }
+            .take(2)
+            .map { it.first to it.second }
         if (selected.isEmpty()) return null
         val conflict = EvidenceRanking.conflicts(selected.map { it.first }).isNotEmpty()
         val summary = ReadableSourceSummary.build(selected, question, conflict) ?: return null

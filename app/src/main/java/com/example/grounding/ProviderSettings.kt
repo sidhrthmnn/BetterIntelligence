@@ -23,8 +23,8 @@ internal class ProviderSettings(private val context: Context) {
     private val settings = context.getSharedPreferences("web_providers", Context.MODE_PRIVATE)
     private val secret = AtomicFile(File(context.noBackupFilesDir, "brave-search-key"))
     val searx get() = settings.getString("searx", "").orEmpty()
-    val wikipedia get() = settings.getBoolean("wikipedia", false)
-    val mwmbl get() = settings.getBoolean("mwmbl", false)
+    val wikipedia get() = settings.getBoolean("wikipedia", true)
+    val mwmbl get() = settings.getBoolean("mwmbl", true)
     fun setWikipedia(value: Boolean) { settings.edit().putBoolean("wikipedia", value).apply() }
     fun setMwmbl(value: Boolean) { settings.edit().putBoolean("mwmbl", value).apply() }
     fun setSearx(value: String) {
@@ -75,13 +75,16 @@ internal class ProviderSettings(private val context: Context) {
     }
 
     fun fallback(fetcher: WebFetcher): List<ConfiguredDiscovery> = buildList {
-        if (mwmbl) add(ConfiguredDiscovery("Mwmbl", JsonSearchProvider(SearchApi.MWMBL, fetcher)))
         if (wikipedia) add(ConfiguredDiscovery("Wikipedia", JsonSearchProvider(SearchApi.WIKIPEDIA, fetcher)))
+        add(ConfiguredDiscovery("DuckDuckGo API", JsonSearchProvider(SearchApi.DUCKDUCKGO_API, fetcher)))
+        if (mwmbl) add(ConfiguredDiscovery("Mwmbl", JsonSearchProvider(SearchApi.MWMBL, fetcher)))
     }
 }
 
 internal enum class SearchApi(val providerName: String, val endpoint: String) {
-    BRAVE("Brave", "https://api.search.brave.com/res/v1/web/search"), SEARXNG("SearXNG", ""),
+    BRAVE("Brave", "https://api.search.brave.com/res/v1/web/search"),
+    SEARXNG("SearXNG", ""),
+    DUCKDUCKGO_API("DuckDuckGo API", "https://api.duckduckgo.com/"),
     MWMBL("Mwmbl", "https://api.mwmbl.org/api/v2/search/"),
     WIKIPEDIA("Wikipedia", "https://en.wikipedia.org/w/rest.php/v1/search/page")
 }
@@ -98,6 +101,11 @@ internal class JsonSearchProvider(private val api: SearchApi, private val fetche
             when (api) {
                 SearchApi.BRAVE -> addQueryParameter("count", "8")
                 SearchApi.SEARXNG -> addQueryParameter("format", "json")
+                SearchApi.DUCKDUCKGO_API -> {
+                    addQueryParameter("format", "json")
+                    addQueryParameter("no_html", "1")
+                    addQueryParameter("skip_disambig", "1")
+                }
                 SearchApi.WIKIPEDIA -> addQueryParameter("limit", "6")
                 SearchApi.MWMBL -> Unit
             }
@@ -126,11 +134,13 @@ internal class JsonSearchProvider(private val api: SearchApi, private val fetche
 
     internal fun parse(text: String): DiscoveryResult = runCatching {
         val body = JSONTokener(text).nextValue()
+        if (api == SearchApi.DUCKDUCKGO_API) return parseDuckDuckGoApi(body as JSONObject)
         val rows = when (api) {
             SearchApi.BRAVE -> (body as JSONObject).optJSONObject("web")?.optJSONArray("results") ?: JSONArray()
             SearchApi.SEARXNG -> (body as JSONObject).getJSONArray("results")
             SearchApi.WIKIPEDIA -> (body as JSONObject).getJSONArray("pages")
             SearchApi.MWMBL -> (body as? JSONArray) ?: (body as JSONObject).getJSONArray("results")
+            SearchApi.DUCKDUCKGO_API -> JSONArray()
         }
         val links = (0 until minOf(rows.length(), 12)).mapNotNull { index ->
             val item = rows.optJSONObject(index) ?: return@mapNotNull null
@@ -139,11 +149,63 @@ internal class JsonSearchProvider(private val api: SearchApi, private val fetche
             }.orEmpty().replace("/wiki//", "/wiki/") else item.optString("url")
             val title = item.optString("title").let { Jsoup.parse(it).text().take(200) }
             if (!GroundingPolicy.publicHttpsUrl(url) || title.isBlank()) return@mapNotNull null
-            val hint = listOf("description", "content", "excerpt", "extract").firstNotNullOfOrNull { field ->
+            val rawHint = listOf("description", "content", "excerpt", "extract").firstNotNullOfOrNull { field ->
                 item.optString(field).takeIf(String::isNotBlank)
             }.orEmpty()
-            ResearchCandidate(HtmlDiscovery.canonicalUrl(url), title, Jsoup.parse(hint.take(1500)).text().take(300), api.providerName)
+            val cleanHint = Jsoup.parse(rawHint.take(1500)).text()
+            ResearchCandidate(
+                url = HtmlDiscovery.canonicalUrl(url),
+                title = title,
+                routingHint = cleanHint.take(300),
+                provider = api.providerName,
+                snippet = if (cleanHint.length >= 80) ExaDiscovery.cleanSnippet(cleanHint).take(1200) else ""
+            )
         }.distinctBy { it.url }
         DiscoveryResult(links, if (links.isEmpty()) DiscoveryState.EMPTY else DiscoveryState.FOUND)
     }.getOrElse { DiscoveryResult(emptyList(), DiscoveryState.MALFORMED) }
+
+    private fun parseDuckDuckGoApi(json: JSONObject): DiscoveryResult {
+        val links = mutableListOf<ResearchCandidate>()
+        fun addTopic(rawUrl: String, title: String, desc: String) {
+            if (links.size >= 8 || !GroundingPolicy.publicHttpsUrl(rawUrl) || "(disambiguation)" in rawUrl.lowercase()) return
+            val canonical = HtmlDiscovery.canonicalUrl(rawUrl)
+            val host = canonical.toHttpUrl().host
+            if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) return
+            val cleanDesc = Jsoup.parse(desc.take(1800)).text().trim()
+            val cleanTitle = Jsoup.parse(title).text().trim().take(200)
+            if (cleanTitle.isBlank()) return
+            links += ResearchCandidate(
+                url = canonical,
+                title = cleanTitle,
+                routingHint = cleanDesc.take(300),
+                provider = api.providerName,
+                snippet = if (cleanDesc.length >= 80) ExaDiscovery.cleanSnippet(cleanDesc).take(1400) else ""
+            )
+        }
+        val abstractText = json.optString("AbstractText").trim()
+        val abstractUrl = json.optString("AbstractURL").trim()
+        val type = json.optString("Type").trim()
+        if (abstractUrl.isNotBlank() && !(type == "D" && abstractText.isBlank())) {
+            val heading = json.optString("Heading").ifBlank { abstractText.take(120) }
+            addTopic(abstractUrl, heading, abstractText)
+        }
+        fun walk(arr: JSONArray?, depth: Int = 0) {
+            if (arr == null || depth > 2) return
+            for (i in 0 until minOf(arr.length(), 16)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.has("Topics")) {
+                    walk(obj.optJSONArray("Topics"), depth + 1)
+                } else {
+                    val u = obj.optString("FirstURL")
+                    val t = obj.optString("Text")
+                    if (u.isNotBlank() && t.isNotBlank()) addTopic(u, t.substringBefore(" - ").take(160), t)
+                }
+                if (links.size >= 8) break
+            }
+        }
+        walk(json.optJSONArray("Results"))
+        walk(json.optJSONArray("RelatedTopics"))
+        val distinct = links.distinctBy { it.url }
+        return DiscoveryResult(distinct, if (distinct.isEmpty()) DiscoveryState.EMPTY else DiscoveryState.FOUND)
+    }
 }

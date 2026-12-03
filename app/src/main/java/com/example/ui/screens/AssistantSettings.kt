@@ -58,7 +58,7 @@ internal fun WebSearchSettings(chat: ChatViewModel) {
         }
         DetailDisclosure("Search providers", "Automatic fallback when a provider is unavailable") {
             Text(
-                "Exa and BI’s public source index are available without setup.",
+                "Exa, DuckDuckGo API, Wikipedia, Mwmbl and BI's source index are available without setup.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
