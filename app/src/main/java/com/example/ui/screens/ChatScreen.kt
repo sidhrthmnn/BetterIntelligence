@@ -20,14 +20,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +36,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -47,18 +44,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.chat.*
 import com.example.data.ChatMessageEntity
-import com.example.grounding.GroundingResult
-import com.example.ui.components.BiAvatar
-import com.example.ui.components.MarkdownText
-import com.example.ui.components.ReportResponseForm
-import com.example.ui.components.SourceImageCard
-import com.example.ui.components.SourceReferences
+import com.example.ui.components.AnswerCard
 import com.example.ui.theme.chatColors
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
 internal fun ChatScreen(chat: ChatViewModel, chooseModel: () -> Unit, openWebSettings: () -> Unit) {
@@ -239,7 +229,6 @@ private fun ChatTurnRow(
     speak: ((String) -> Unit)?,
 ) {
     val context = LocalContext.current
-    val uri = LocalUriHandler.current
     val user = message.role == "user"
     val shown = live?.text ?: message.content
     val colors = chatColors()
@@ -279,104 +268,15 @@ private fun ChatTurnRow(
                 }
             }
         } else {
-            val sources = remember(message.sourcesJson) { GroundingResult.sources(message.sourcesJson) }
-            val reportForm = remember { BuildConfig.AI_REPORT_FORM_URL.toHttpUrlOrNull()?.takeIf { it.isHttps } }
-            var selected by remember { mutableStateOf<Int?>(null) }
-            var showImage by rememberSaveable { mutableStateOf(false) }
-            var showReport by rememberSaveable { mutableStateOf(false) }
-            val image = sources.firstOrNull { it.imageUrl.isNotBlank() }
-
-            // Frameless editorial assistant block
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    BiAvatar(live != null, Modifier.size(30.dp))
-                    Text(
-                        text = "Better Intelligence",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.text,
-                    )
-                    if (live != null) {
-                        Text(
-                            text = live.phase,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Column(Modifier.fillMaxWidth().padding(start = 2.dp)) {
-                    if (live != null) {
-                        Text(shown, color = colors.text, style = MaterialTheme.typography.bodyLarge)
-                    } else {
-                        SelectionContainer {
-                            MarkdownText(
-                                text = shown,
-                                sourceIds = sources.map { it.id }.toSet(),
-                                onCitation = { selected = it },
-                                textColor = colors.text,
-                                accentColor = colors.accent,
-                                bulletColor = colors.accent,
-                            )
-                        }
-                    }
-                    if (live == null) {
-                        SourceReferences(sources, selected) { selected = null }
-                        if (web && image != null) {
-                            if (showImage) SourceImageCard(image, true) { runCatching { uri.openUri(image.url) } }
-                            else TextButton(onClick = { showImage = true }, contentPadding = PaddingValues(0.dp)) {
-                                Text("Show source image", color = colors.accent)
-                            }
-                        }
-                        if (latest && message.messageState in setOf("STOPPED", "LENGTH_LIMIT") && message.groundingStatus == "LOCAL") {
-                            TextButton(onClick = continueAnswer, contentPadding = PaddingValues(0.dp)) {
-                                Text("Continue", color = colors.accent)
-                            }
-                        }
-                    }
-                }
-            }
-            if (live == null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 2.dp, top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val attribution = when (message.groundingStatus) {
-                        "IMPORTED_SOURCES" -> "Sources from Neuron export"
-                        "EVIDENCE_CITED", "SOURCE_EXCERPTS" -> "Web sources checked"
-                        "PARTIALLY_SUPPORTED", "SOURCES_ONLY" -> "Limited web evidence"
-                        "WEB_UNAVAILABLE", "LOCAL_UNVERIFIED" -> "Web search incomplete"
-                        "LOCAL" -> if (message.modelName.isNotBlank()) "On-device answer" else ""
-                        else -> ""
-                    }
-                    Text(attribution, color = colors.secondary, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { copyAnswer(context, shown) }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.ContentCopy, "Copy answer", Modifier.size(16.dp), tint = colors.secondary)
-                    }
-                    Box {
-                        IconButton(onClick = { actions = true }, modifier = Modifier.size(34.dp).testTag("answer_actions")) {
-                            Icon(Icons.Default.MoreHoriz, "Answer actions", Modifier.size(19.dp), tint = colors.secondary)
-                        }
-                        DropdownMenu(expanded = actions, onDismissRequest = { actions = false }) {
-                            DropdownMenuItem(text = { Text("Copy answer") }, onClick = { actions = false; copyAnswer(context, shown) })
-                            DropdownMenuItem(text = { Text("Share answer") }, onClick = {
-                                actions = false
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, shown), "Share answer"))
-                            })
-                            if (speak != null) DropdownMenuItem(text = { Text("Read aloud") }, onClick = { actions = false; speak(shown) })
-                            if (latest) DropdownMenuItem(text = { Text("Regenerate") }, onClick = { actions = false; regenerate() })
-                            if (reportForm != null && message.messageState != "ERROR") {
-                                DropdownMenuItem(text = { Text("Report response") }, onClick = { actions = false; showReport = true })
-                            }
-                        }
-                    }
-                }
-            }
-            if (showReport && reportForm != null) ReportResponseForm(reportForm) { showReport = false }
+            AnswerCard(
+                message = message,
+                live = live,
+                latest = latest,
+                web = web,
+                regenerate = regenerate,
+                continueAnswer = continueAnswer,
+                speak = speak,
+            )
         }
     }
 }
