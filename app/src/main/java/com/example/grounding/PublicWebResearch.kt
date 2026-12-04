@@ -154,7 +154,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             return eligible(result.candidates, activeQuery, activeQuestion)
         }
 
-        val links = if (explicit.isNotEmpty()) explicit.map { ResearchCandidate(it, "") } else {
+        suspend fun discoveredLinks(): List<ResearchCandidate> {
             progress(ResearchStage.SEARCHING)
             val candidates = mutableListOf<ResearchCandidate>()
             // At most three discovery pages in total, including reformulation.
@@ -168,7 +168,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             if (candidates.isEmpty() && query.publicTopic == null && !blocked && !discoveryFailed && searches < 3) {
                 if (plan.event == null && plan.searches.isNotEmpty()) candidates += discover(plan.searches.first(), true).orEmpty()
             }
-            candidates
+            return candidates
         }
         val seen = mutableSetOf<String>()
         val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -218,6 +218,12 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         fun enough(): Boolean {
             val selected = EvidenceRanking.select(sources, plan)
             if (plan.event != null) return EventAnswer.resolve(question, selected, clock.instant())?.support == AnswerSupport.CITED
+            if (SoftwareReleaseAnswer.resolve(question, selected, query.today) != null) return true
+            if (CurrentWeatherAnswer.handles(question) && selected.none {
+                CurrentWeatherAnswer.hasReading(it, question) ||
+                    it.kind == "WEB_PAGE" && "Observed temperature:" in it.excerpt &&
+                    WeatherPageEvidence.current(it.excerpt, query.today)
+            }) return false
             val covered = selected.flatMap { plan.coverage(it.excerpt) }.toSet()
             val financingAmount = selected.any { FinancialAnswerScope.focusScore(it.excerpt, question, it.url) >= 100 }
             return (!FactualResearch.needsAnswerFocus(question) || selected.any { FactualResearch.answerFocusScore(it.excerpt, question, it.url) >= 65 }) &&
@@ -238,7 +244,8 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             .filter { domains.getOrDefault(domain(it.url), 0) < 2 }
             // Reserve reads for one focused reformulation when broad election
             // coverage has not yet supplied the count/status the question needs.
-            .take(minOf((8 - readCount).coerceAtLeast(0), if (readCount == 0 && (FactualResearch.needsAnswerFocus(activeQuestion) || activePlan.event != null) && activePlan.searches.size > 1) 5 else 8))
+            .take(minOf((8 - readCount).coerceAtLeast(0), if (readCount == 0 && (FactualResearch.needsAnswerFocus(activeQuestion) ||
+                activePlan.event != null || CurrentWeatherAnswer.handles(activeQuestion)) && activePlan.searches.size > 1) 5 else 8))
         if (ordered.isNotEmpty()) progress(ResearchStage.READING)
         // Read in waves: stop after enough evidence instead of fetching every result.
         for (wave in ordered.chunked(4)) {
@@ -254,13 +261,15 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                             val page = transport.fetchPage(candidate.url, permitted)
                             extraction.merge("FETCH_2XX", 1, Int::plus)
                             val source = extract(page, candidate.provider, activeQuestion)
-                            fun acceptable(value: EvidenceSource): Boolean = EvidenceRanking.acceptable(value, activePlan).also { if (!it) {
-                                    extraction.merge("REJECTED_RELEVANCE_OR_DATE", 1, Int::plus)
-                                    publisherFailures += if (activePlan.event != null) ResearchFailure.EVENT_DATES_UNVERIFIED else ResearchFailure.RELEVANCE_REJECTED
-                                } }
+                            val event = activePlan.event
+                            fun acceptable(value: EvidenceSource): Boolean {
+                                if (EvidenceRanking.acceptable(value, activePlan)) return true
+                                extraction.merge("REJECTED_RELEVANCE_OR_DATE", 1, Int::plus)
+                                publisherFailures += if (event != null) ResearchFailure.EVENT_DATES_UNVERIFIED else ResearchFailure.RELEVANCE_REJECTED
+                                return false
+                            }
                             if (source != null && acceptable(source)) {
                                 retained = source
-                                val event = activePlan.event
                                 if (event != null && source.events.isNotEmpty() && source.events.none { event.matches(it) }) {
                                     val profile = WebPageExtractor.venueLinks(page).firstOrNull { link ->
                                         VenueContext.publisherHint(source) > 0 || Regex("(?i)getting (?:here|to)|directions|find us|venue (?:information|address)").containsMatchIn(link.title)
@@ -308,6 +317,13 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             while (true) { val profile = venueProfiles.poll() ?: break; if (seen.add(profile.url)) sources += profile }
             if (enough()) break
         }
+        }
+        val reference = if (explicit.isEmpty()) SoftwareReleaseAnswer.reference(question) else null
+        if (reference != null) readCandidates(listOf(reference))
+        val links = when {
+            explicit.isNotEmpty() -> explicit.map { ResearchCandidate(it, "") }
+            reference != null && enough() -> emptyList()
+            else -> discoveredLinks()
         }
         readCandidates(links)
         if (explicit.isEmpty() && links.isNotEmpty() && sources.isEmpty() && deadline.permits(1000) && configured.size > 1) {
@@ -384,12 +400,13 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             discoveredCount == 0 && explicit.isEmpty() -> ResearchFailure.NO_SEARCH_RESULTS
             else -> ResearchFailure.INSUFFICIENT_EVIDENCE
         }
-        val metrics = ResearchMetrics(provider = if (explicit.isNotEmpty()) "Direct website" else if (fallbackUsed) "Exa + BI source index" else discovery.used.joinToString(" + ").ifBlank { ExaDiscovery.providerName },
+        val usedProviders = discovery.used.toSet() + (reference?.provider?.let(::setOf) ?: emptySet())
+        val metrics = ResearchMetrics(provider = if (explicit.isNotEmpty()) "Direct website" else if (fallbackUsed) "Exa + BI source index" else usedProviders.joinToString(" + ").ifBlank { ExaDiscovery.providerName },
             durationMs = System.nanoTime() / 1_000_000 - started, discoveredResults = discoveredCount,
             readPublishers = sources.size, attemptedPublishers = readCount + extraReads.get(), retries = retryCount, httpCategory = httpCategory,
             timeoutStage = if (readTimeouts.get() > 0) "PUBLISHER" else if (discoveryTimedOut) "PROVIDER" else "",
             extraction = extraction.toMap(), failure = failure,
-            recoveryAttempts = recoveryAttempts, providers = discovery.used.toSet(), publisherAccess = access.toMap())
+            recoveryAttempts = recoveryAttempts, providers = usedProviders, publisherAccess = access.toMap())
         ResearchOutcome(selected, failure, EvidenceRanking.conflicts(selected), if (selected.isEmpty() && possibleSpellings.size == 1)
             "Search found a possible spelling: **${possibleSpellings.single()}**${query.publicTopic?.language?.takeIf(String::isNotBlank)?.let { " ($it film)" }.orEmpty()}. Is that the film you mean?"
         else "", metrics)

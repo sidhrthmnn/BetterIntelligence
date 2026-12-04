@@ -41,7 +41,9 @@ object ResearchDiagnostics {
                 .put("fallbackReason", if (failed) "REQUEST_FAILED" else evidence.failure?.name ?: if (checked?.sourceBrief == true || checked?.sourceExtract == true) "PARTIAL_SOURCE_SUMMARY" else "")
                 .put("research", JSONObject().put("provider", evidence.metrics.provider)
                     .put("recoveryAttempts", evidence.metrics.recoveryAttempts)
-                    .put("providers", JSONArray(evidence.metrics.providers.map { if (it in setOf("Exa", "BI source index")) it else "Configured alternative" }))
+                    .put("providers", JSONArray(evidence.metrics.providers.map {
+                        if (it in setOf("Exa", "BI source index", "Official release index")) it else "Configured alternative"
+                    }))
                     .put("publisherAccess", JSONObject(evidence.metrics.publisherAccess))
                     .put("extraction", JSONObject(evidence.metrics.extraction))
                     .put("contextSources", evidence.sources.size)
@@ -71,7 +73,7 @@ object ResearchDiagnostics {
             val data = row.optJSONObject("research") ?: JSONObject()
             val clean = JSONObject().put("time", row.optLong("time").coerceAtLeast(0))
             fun category(key: String, accepted: Set<String>) { clean.put(key, data.optString(key).takeIf { it in accepted }.orEmpty()) }
-            category("provider", setOf("Exa", "Direct website", "Exa + BI source index", "BI source index"))
+            category("provider", setOf("Exa", "Direct website", "Exa + BI source index", "BI source index", "Official release index"))
             category("httpCategory", setOf("1xx", "2xx", "3xx", "4xx", "5xx"))
             category("timeoutStage", setOf("PROVIDER", "PUBLISHER"))
             category("failure", ResearchFailure.entries.map { it.name }.toSet())
@@ -90,7 +92,7 @@ object ResearchDiagnostics {
             } })
             val providers = data.optJSONArray("providers") ?: JSONArray()
             clean.put("providers", JSONArray((0 until minOf(providers.length(), 4)).mapNotNull { providers.optString(it)
-                .takeIf { name -> name in setOf("Exa", "BI source index", "Configured alternative") } }.distinct()))
+                .takeIf { name -> name in setOf("Exa", "BI source index", "Official release index", "Configured alternative") } }.distinct()))
             val checks = row.optJSONObject("claimChecks") ?: JSONObject()
             clean.put("claimChecks", JSONObject().apply { VerificationDiagnostics.keys.forEach { put(it, checks.optInt(it).coerceIn(0, 100)) } })
             clean.put("verification", row.optString("verification").takeIf { it in AnswerSupport.entries.map { s -> s.name } }.orEmpty())

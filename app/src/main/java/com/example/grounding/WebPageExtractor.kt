@@ -153,6 +153,10 @@ object WebPageExtractor {
             ?: doc.title()).ifBlank { root.selectFirst("h1")?.text() ?: page.url.toHttpUrl().host }.take(200)
         val body = if (type == "text/plain") page.text else root.text()
         if (blocked.containsMatchIn(title) || (body.length < 1500 && blocked.containsMatchIn(body))) return null
+        SoftwareReleaseAnswer.passage(root, page.url, question, query.today, snippetLimit)?.let { record ->
+            return EvidenceSource(id, title, HtmlDiscovery.canonicalUrl(page.url), record, System.currentTimeMillis(),
+                date.first, "WEB_PAGE", date.second, canonicalUrl = canonical)
+        }
         val headingStack = sortedMapOf<Int, String>()
         (root.selectFirst("h1") ?: doc.selectFirst("h1"))?.text()?.trim()?.takeIf { it.isNotBlank() && !utilityHeading.matches(it) }?.let { headingStack[1] = it }
         fun currentHeading(): String = headingStack.values.filter { it.isNotBlank() }.distinct().joinToString(" › ")
@@ -350,7 +354,9 @@ object WebPageExtractor {
                 } else 0
                 val weatherScore = if (isWeatherQuery && weatherDataPattern.containsMatchIn(blockText)) {
                     val temperature = Regex("(?i)-?\\d+(?:\\.\\d+)?\\s*°\\s*[CF]\\b|\\d+\\s+degrees?\\s+(?:celsius|fahrenheit)").containsMatchIn(blockText)
-                    (if (temperature) 70 else 10) + if (currentWeatherTimingPattern.containsMatchIn(blockText)) 30 else 0
+                    (if (temperature) 70 else 10) +
+                        (if (currentWeatherTimingPattern.containsMatchIn(blockText)) 30 else 0) +
+                        CurrentWeatherAnswer.passageScore(blockText, question)
                 } else 0
                 val castingBody = blockText.substringAfter('\n', blockText)
                 val castingScore = if (FactualResearch.isCasting(question)) when {

@@ -63,6 +63,9 @@ object ResearchPlanner {
             urls.isNotEmpty() -> emptyList()
             event != null -> event.searches
             query.publicTopic != null -> query.publicTopic.searches()
+            CurrentWeatherAnswer.handles(plain) -> ConversationalResearch.weatherCity(plain)?.let { city ->
+                listOf("$city current weather conditions temperature", "$city latest weather observations", "$city weather today local forecast")
+            }.orEmpty()
             FinancialAnswerScope.requested(plain) && FinancialAnswerScope.borrower(plain) != null -> FinancialAnswerScope.borrower(plain)!!.let {
                 listOf("$it outstanding debt loans", "$it credit facility announced official", "$it borrowing amount credit line")
             }

@@ -40,6 +40,7 @@ object EvidenceRanking {
             else -> 0
         }
         val weatherQuality = if (ConversationalResearch.isWeather(plan.question)) when {
+            CurrentWeatherAnswer.hasReading(source, plan.question) -> 80
             WeatherPageEvidence.current(source.excerpt, q.today) -> 45
             Regex("(?i)historical average|monthly average|climate average").containsMatchIn(source.excerpt) -> -30
             else -> 0
@@ -55,6 +56,7 @@ object EvidenceRanking {
             minOf(4, source.excerpt.length / 300) + FactualResearch.answerFocusScore(source.excerpt, plan.question, source.url) / 2 + weatherPlaceScore(source.title, plan.question) + FactualResearch.reviewPriority(source.title, source.url, plan.question)
     }
     fun acceptable(source: EvidenceSource, plan: ResearchPlan): Boolean {
+        if (SoftwareReleaseAnswer.resolve(plan.question, listOf(source)) != null) return true
         if (!ExactIdentity.accepts(plan.question, source.title + " " + source.excerpt) || ExactIdentity.urlConflicts(plan.question, source.url)) return false
         plan.event?.let { event -> return VenueContext.profile(source, event) || source.kind == "EVENT_LISTING" && source.events.any {
             it.sourceUrl == source.url && VenueContext.potential(it, event) && !it.cancelled() && it.date() != null
@@ -66,16 +68,18 @@ object EvidenceRanking {
             !LegacyTopicEvidence.summaryAllowed(plan.question))) return false
         if (!FactualResearch.usable(source, plan.question) && !SourceBrief.reportedRoleContext(source, plan.question)) return false
         val q = ResearchQuery(plan.question)
+        val compactWeather = CurrentWeatherAnswer.hasReading(source, plan.question)
         val currentWeather = ConversationalResearch.isWeather(plan.question) && WeatherPageEvidence.current(source.excerpt, q.today) &&
             ResearchQuery.date(source.updatedAt)?.isAfter(q.today.plusDays(1)) != true
         val explicitIncumbent = source.updatedAt.isBlank() && plan.explicitUrls.isNotEmpty() && ResearchQuery.isCurrentIncumbentQuery(plan.question) &&
             Regex("(?i)\\b(?:current role holder|current (?:prime minister|ceo)|incumbent|is (?:the )?(?:chairman and )?chief executive officer)\\b").containsMatchIn(source.excerpt)
         // An undated, explicitly requested role page may identify its current
         // holder. Keep the date unknown; never invent a fresh publication date.
-        if ((!q.currentEnough(source.updatedAt) && !explicitIncumbent && !currentWeather && !contextOnly(source, plan)) || q.isPrediction(source.title)) return false
+        if ((!q.currentEnough(source.updatedAt) && !explicitIncumbent && !currentWeather && !compactWeather && !contextOnly(source, plan)) || q.isPrediction(source.title)) return false
         if (plan.explicitUrls.isNotEmpty()) return true
         val found = ResearchQuery.words(source.title + " " + source.excerpt)
         if (q.years.isNotEmpty() && !found.containsAll(q.years)) return false
+        if (compactWeather) return true
         if (FinancialAnswerScope.focusScore(source.excerpt, plan.question, source.url) >= 100) return true
         // A comparison source can cover one side/facet. Requiring every term
         // from the original question excluded useful primary documentation.

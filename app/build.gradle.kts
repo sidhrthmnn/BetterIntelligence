@@ -97,8 +97,8 @@ android {
       "-DBI_ENABLE_OPENCL=${if (openclEnabled.get()) "ON" else "OFF"}"
     ) } }
     targetSdk = 36
-    versionCode = 44
-    versionName = "3.1.1"
+    versionCode = 48
+    versionName = "3.1.5"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["localAiExported"] = "true"
@@ -241,6 +241,11 @@ dependencies {
   // implementation(libs.play.services.location)
   // Real LiteRT-LM runtime used only for explicitly downloaded .litertlm models.
   implementation(libs.litertlm.android)
+  constraints {
+    implementation(libs.androidx.fragment) {
+      because("LiteRT-LM's Play Services dependency otherwise resolves the outdated Fragment 1.1.0")
+    }
+  }
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

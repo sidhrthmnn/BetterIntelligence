@@ -43,29 +43,45 @@ internal class ChatResearch(private val coordinator: GroundingCoordinator, priva
             return ChatOutput(recovery.notice.ifBlank { evidence.notice }, status = "WEB_UNAVAILABLE")
         }
 
-        // Only deterministic event schedules bypass LLM synthesis; general queries always synthesize cleanly.
-        val extracted = EvidenceAnswer.resolve("", evidence.sources, route.question)
-        val answer = if (EventQuery.parse(route.question) != null && extracted.support == AnswerSupport.CITED && extracted.sourceExtract) {
-            report(evidence, extracted)
-            ChatOutput(extracted.text, sources = evidence.sources, status = "SOURCE_EXCERPTS")
-        } else {
-            val draft = try { synthesize(route.question, evidence.sources) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { ChatOutput("") }
-            progress("Checking citations…")
-            val checked = EvidenceAnswer.resolve(draft.text, draft.sources.ifEmpty { evidence.sources }, route.question)
-            // The model only sees the compressed packet. Recovery can safely use
-            // the full publisher passages already fetched when the draft fails.
-            val final = if (checked.support == AnswerSupport.INSUFFICIENT) extracted else checked
-            report(evidence, final)
-            when (final.support) {
-                AnswerSupport.CITED -> ChatOutput(final.text, draft.model, evidence.sources, "EVIDENCE_CITED")
-                AnswerSupport.PARTIAL -> ChatOutput(final.text, draft.model, evidence.sources, "PARTIALLY_SUPPORTED")
-                AnswerSupport.INSUFFICIENT -> ChatOutput("I found relevant pages, but they did not establish the requested facts.",
-                    sources = evidence.sources, status = "SOURCES_ONLY")
+        // A scoped observation or schedule can answer directly from the full publisher passages.
+        val direct = CurrentWeatherAnswer.resolve(route.question, evidence.sources) ?:
+            CurrentOfficeAnswer.resolve(route.question, evidence.sources)
+        if (direct != null) {
+            report(evidence, direct)
+            return ChatOutput(direct.text, sources = evidence.sources,
+                status = if (direct.support == AnswerSupport.CITED) "EVIDENCE_CITED" else "PARTIALLY_SUPPORTED")
+        }
+        if (SoftwareReleaseAnswer.reference(route.question) != null) {
+            val release = SoftwareReleaseAnswer.resolve(route.question, evidence.sources)
+            report(evidence, release)
+            return ChatOutput(release?.text ?: "I found related pages, but could not confirm which version the official release index lists as stable.",
+                sources = evidence.sources, status = if (release == null) "SOURCES_ONLY" else "EVIDENCE_CITED")
+        }
+        if (EventQuery.parse(route.question) != null) {
+            val extracted = EvidenceAnswer.resolve("", evidence.sources, route.question)
+            if (extracted.support == AnswerSupport.CITED && extracted.sourceExtract) {
+                report(evidence, extracted)
+                return ChatOutput(extracted.text, sources = evidence.sources, status = "SOURCE_EXCERPTS")
             }
         }
-        return answer
+        val draft = try { synthesize(route.question, evidence.sources) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { ChatOutput("") }
+        progress("Checking citations…")
+        val checked = EvidenceAnswer.resolve(draft.text, draft.sources.ifEmpty { evidence.sources }, route.question)
+        // Check for a complete answer in the original passages even when
+        // verification retained a partial answer from the compressed packet.
+        val final = if (checked.support == AnswerSupport.CITED) checked else {
+            val extracted = EvidenceAnswer.resolve("", evidence.sources, route.question)
+            if (extracted.support == AnswerSupport.CITED || checked.support == AnswerSupport.INSUFFICIENT) extracted else checked
+        }
+        report(evidence, final)
+        return when (final.support) {
+            AnswerSupport.CITED -> ChatOutput(final.text, draft.model, evidence.sources, "EVIDENCE_CITED")
+            AnswerSupport.PARTIAL -> ChatOutput(final.text, draft.model, evidence.sources, "PARTIALLY_SUPPORTED")
+            AnswerSupport.INSUFFICIENT -> ChatOutput("I found relevant pages, but they did not establish the requested facts.",
+                sources = evidence.sources, status = "SOURCES_ONLY")
+        }
     }
 
     fun clear() { coordinator.clearTemporaryData(); deepCoordinator.clearTemporaryData() }

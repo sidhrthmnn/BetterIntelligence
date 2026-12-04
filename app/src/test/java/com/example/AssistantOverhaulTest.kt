@@ -33,7 +33,8 @@ class AssistantOverhaulTest {
         val empty = GroundingCoordinator(emptyMap())
         val research = ChatResearch(empty, empty)
         for (question in listOf("What's the latest Android version?", "When is the next event in O2 Greenwich?",
-            "What is the weather in Greenwich today?", "Who is the current UK prime minister?")) {
+            "What is the weather in Greenwich today?", "Who is the current UK prime minister?",
+            "Find the official airport sources: how many terminals does Heathrow have?")) {
             assertEquals(question, AnswerPath.WEB_GROUNDED, research.route(question, emptyList(), ChatMode.AUTO, true).path)
         }
         for (question in listOf("Write a short thank you note", "Translate hello into French", "How does photosynthesis work?")) {
@@ -70,6 +71,43 @@ class AssistantOverhaulTest {
         assertFalse("99 °C" in result.text)
         assertFalse("[88]" in result.text)
         assertEquals("https://example.com/london", result.sources.single().url)
+    }
+
+    @Test fun aPartialModelAnswerDoesNotHideACompleteComparisonInTheOriginalEvidence() = runBlocking {
+        val orion = EvidenceSource(1, "Orion memory", "https://example.com/orion", "Orion requires 4 GB RAM.", 1)
+        val vega = EvidenceSource(2, "Vega memory", "https://example.org/vega", "Vega requires 6 GB RAM.", 1)
+        val provider = object : SearchProvider { override suspend fun search(question: String) = listOf(orion, vega) }
+        val coordinator = GroundingCoordinator(mapOf(SearchProviderId.WEB to provider))
+        val research = ChatResearch(coordinator, coordinator)
+        val route = research.route("Compare Orion vs Vega RAM", emptyList(), ChatMode.WEB, true)
+        val draft = "Orion requires 4 GB RAM [1]. Vega requires 8 GB RAM [2]."
+        assertEquals(AnswerSupport.PARTIAL, EvidenceAnswer.resolve(draft, listOf(orion), route.question).support)
+        val result = research.answer(route, ChatMode.WEB, {}) { _, _ -> ChatOutput(draft, sources = listOf(orion)) }
+        assertEquals(result.text, "EVIDENCE_CITED", result.status)
+        assertTrue(result.text.contains("Orion requires 4 GB RAM"))
+        assertTrue(result.text.contains("Vega requires 6 GB RAM"))
+        assertFalse(result.text.contains("8 GB"))
+    }
+
+    @Test fun presentOfficeHolderWinsOverHistoricalOfficeFacts() = runBlocking {
+        val question = "Who is the current UK prime minister?"
+        val official = EvidenceSource(2, "Prime Minister - GOV.UK", "https://www.gov.uk/government/ministers/prime-minister",
+            "Prime Minister\nCurrent role holder: The Rt Hon Ada Miller MP", 1, kind = "WEB_PAGE")
+        val history = EvidenceSource(1, "Prime Minister of the United Kingdom", "https://example.org/pm",
+            "Prime Minister of the United Kingdom\nWalpole took office in 1721.", 1, kind = "WEB_PAGE")
+        val provider = object : SearchProvider { override suspend fun search(question: String) = listOf(history, official) }
+        val coordinator = GroundingCoordinator(mapOf(SearchProviderId.WEB to provider))
+        val research = ChatResearch(coordinator, coordinator)
+        val result = research.answer(research.route(question, emptyList(), ChatMode.AUTO, true), ChatMode.AUTO, {}) { _, _ ->
+            error("Explicit office-holder records do not need model synthesis")
+        }
+        assertEquals("EVIDENCE_CITED", result.status)
+        assertTrue(result.text.contains("Ada Miller"))
+        assertTrue(result.text.contains("[2]"))
+        assertFalse(result.text.contains("Walpole"))
+        assertNull(CurrentOfficeAnswer.resolve(question, listOf(official.copy(kind = "SEARCH_EXCERPT"))))
+        assertNull(CurrentOfficeAnswer.resolve(question, listOf(
+            official.copy(excerpt = "Deputy Prime Minister\nCurrent role holder: Calvin Cole"))))
     }
 
     @Test fun importPreservesTextAndOnlyPublicCitationTargets() {

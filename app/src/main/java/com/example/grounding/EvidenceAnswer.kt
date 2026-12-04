@@ -8,6 +8,7 @@ object EvidenceAnswer {
 
     fun resolve(draft: String, sources: List<EvidenceSource>, question: String): CheckedAnswer {
         EventAnswer.resolve(question, sources)?.let { return it }
+        CurrentWeatherAnswer.resolve(question, sources)?.let { return it }
         val sequelFallback = ExactIdentity.sequelFallback(question)
         if (sequelFallback != null && sources.isNotEmpty() && sources.none { ExactIdentity.accepts(question, "${it.title} ${it.excerpt}") }) {
             val baseResolved = resolve(draft, sources, sequelFallback.second)
