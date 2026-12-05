@@ -129,13 +129,15 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                 (!FactualResearch.speculativeCasting(activeQuestion, it.title) || Regex("(?i)screen[- ]?tests?|auditions?|shortlist|not (?:yet )?(?:confirmed|announced)").containsMatchIn(it.title)) }
         suspend fun discover(search: String, broad: Boolean, activeQuery: ResearchQuery = query, activeQuestion: String = question,
             alternativeFirst: Boolean = false): List<ResearchCandidate>? {
-            val normalizedSearch = "${search.trim().lowercase()}|$alternativeFirst"
-            if (!executedSearches.add(normalizedSearch)) return emptyList()
+            val resolvedQuery = ResearchQuery(activeQuestion, java.time.LocalDate.now(clock), searchOverride = search)
+            val outgoing = ExaDiscovery.searchText(resolvedQuery, broad).lowercase(java.util.Locale.ROOT)
+            if (outgoing.isBlank() || !executedSearches.add("$outgoing|$alternativeFirst")) return emptyList()
             if (!discoveryAllowed()) { discoveryFailed = true; providerFailure = ResearchFailure.PROVIDER_ACCESS_DENIED; return null }
-            if (rounds++ >= maxSearchAttempts) return emptyList()
+            if (rounds >= maxSearchAttempts) return emptyList()
+            rounds++
             if (!deadline.permits()) { discoveryTimedOut = true; providerFailure = ResearchFailure.PROVIDER_TIMEOUT; return null }
             val result = withTimeoutOrNull(remaining().coerceAtLeast(1)) {
-                try { discovery.discover(ResearchQuery(activeQuestion, java.time.LocalDate.now(clock), searchOverride = search), broad, alternativeFirst) }
+                try { discovery.discover(resolvedQuery, broad, alternativeFirst) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { DiscoveryResult(emptyList(), DiscoveryState.UNAVAILABLE) }
             } ?: DiscoveryResult(emptyList(), DiscoveryState.TIMEOUT)
@@ -143,7 +145,9 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             rawDiscovered += result.candidates
             retryCount += (result.attempts - 1).coerceAtLeast(0)
             if (result.httpCategory.isNotEmpty()) httpCategory = result.httpCategory
-            if (result.failure != null) providerFailure = result.failure
+            result.failure?.let { failure ->
+                if (providerFailure == null || failure != ResearchFailure.NO_SEARCH_RESULTS) providerFailure = failure
+            }
             if (result.state == DiscoveryState.TIMEOUT) { discoveryTimedOut = true; return null }
             if (result.state in setOf(DiscoveryState.BLOCKED, DiscoveryState.RATE_LIMITED, DiscoveryState.UNAVAILABLE, DiscoveryState.NETWORK_UNAVAILABLE, DiscoveryState.MALFORMED)) {
                 discoveryFailed = true; blocked = result.state in setOf(DiscoveryState.BLOCKED, DiscoveryState.RATE_LIMITED); return null
@@ -172,6 +176,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         }
         val seen = mutableSetOf<String>()
         val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val rejectedLeads = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val domains = mutableMapOf<String, Int>()
         val reads = Semaphore(4)
         val childReads = java.util.concurrent.atomic.AtomicInteger(2)
@@ -231,36 +236,33 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                 (covered.size == plan.focuses.size || financingAmount) && (selected.size >= 2 || selected.size == 1 &&
                 (explicit.isNotEmpty() || EvidenceRanking.primaryRelevance(selected.single().url, question) > 0)) && EvidenceRanking.conflicts(selected).isEmpty()
         }
-        suspend fun readCandidates(candidates: List<ResearchCandidate>, activePlan: ResearchPlan = plan, activeQuery: ResearchQuery = query, activeQuestion: String = question) {
-        val unique = candidates.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }.filter { HtmlDiscovery.canonicalUrl(it.url) !in attempted }
-        val ordered = unique
-            .sortedWith(compareBy<ResearchCandidate> { candidate ->
-                // Prefer the first result from each publisher before a second.
-                unique.indexOfFirst { domain(it.url) == domain(candidate.url) } != unique.indexOf(candidate)
-                }.thenByDescending {
-                val combined = "${it.title} ${it.routingHint}".trim()
-                activePlan.coverage(combined).size * 15 + activeQuery.score(it.title) * 2 + activeQuery.score(combined) + EvidenceRanking.primaryRelevance(it.url, activeQuestion) + EvidenceRanking.weatherPlaceScore(it.title, activeQuestion) + FactualResearch.reviewPriority(it.title, it.url, activeQuestion)
-            })
-            .filter { domains.getOrDefault(domain(it.url), 0) < 2 }
-            // Reserve reads for one focused reformulation when broad election
-            // coverage has not yet supplied the count/status the question needs.
-            .take(minOf((8 - readCount).coerceAtLeast(0), if (readCount == 0 && (FactualResearch.needsAnswerFocus(activeQuestion) ||
-                activePlan.event != null || CurrentWeatherAnswer.handles(activeQuestion)) && activePlan.searches.size > 1) 5 else 8))
+        suspend fun readCandidates(candidates: List<ResearchCandidate>, activePlan: ResearchPlan = plan,
+            activeQuery: ResearchQuery = query, activeQuestion: String = question, limit: Int = 8) {
+        val covered = sources.flatMap { activePlan.coverage(it.excerpt) }.toSet()
+        val maxReads = minOf(limit, (8 - readCount).coerceAtLeast(0))
+        val direct = activePlan.explicitUrls.isNotEmpty()
+        val ordered = if (direct) candidates.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
+            .filter { HtmlDiscovery.canonicalUrl(it.url) !in attempted }.take(maxReads)
+        else CandidateReadOrder.ranked(candidates, activePlan, activeQuery, activeQuestion, attempted, domains, covered, maxReads)
         if (ordered.isNotEmpty()) progress(ResearchStage.READING)
         // Read in waves: stop after enough evidence instead of fetching every result.
         for (wave in ordered.chunked(4)) {
             if (!deadline.permits()) break
-            val admitted = wave.filter { attempted.add(HtmlDiscovery.canonicalUrl(it.url)) && domains.merge(domain(it.url), 1, Int::plus)!! <= 2 }
+            val admitted = wave.filter { attempted.add(HtmlDiscovery.canonicalUrl(it.url)) && (direct || domains.merge(domain(it.url), 1, Int::plus)!! <= 2) }
             readCount += admitted.size
             val fetched = admitted.map { candidate -> async {
                 reads.withPermit {
                     var finished = false
                     var retained: EvidenceSource? = null
+                    var mayUseExcerpt = false
                     val result = withTimeoutOrNull(minOf(timeouts.publisherMs, remaining())) {
                         try {
                             val page = transport.fetchPage(candidate.url, permitted)
                             extraction.merge("FETCH_2XX", 1, Int::plus)
                             val source = extract(page, candidate.provider, activeQuestion)
+                            // If we opened the page and it failed extraction or scoped
+                            // relevance, do not suggest it later as an unread lead.
+                            rejectedLeads += HtmlDiscovery.canonicalUrl(candidate.url)
                             val event = activePlan.event
                             fun acceptable(value: EvidenceSource): Boolean {
                                 if (EvidenceRanking.acceptable(value, activePlan)) return true
@@ -289,10 +291,11 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                             }
                             else {
                                 // A landing/hub page may link to the actual article or benchmark sub-page.
-                                val child = WebPageExtractor.relevantLinks(page, activeQuestion).firstOrNull()
-                                // Do not mark an unread child as attempted when
-                                // its quota is exhausted: it may be a later result.
-                                if (child != null && admitChild(child.url, reserveVenueProfile = true)) {
+                                // A duplicate first link must not hide the next
+                                // useful lead, and direct URLs must stay direct.
+                                val child = if (direct) null else WebPageExtractor.relevantLinks(page, activeQuestion)
+                                    .firstOrNull { admitChild(it.url, reserveVenueProfile = true) }
+                                if (child != null) {
                                     extraReads.incrementAndGet()
                                     extract(transport.fetchPage(child.url, permitted), candidate.provider, activeQuestion)?.takeIf(::acceptable)
                                 }
@@ -301,6 +304,15 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                         } catch (e: CancellationException) { throw e } catch (e: Exception) {
                             extraction.merge(if (e is WebRequestException) "FETCH_${e.statusCode / 100}XX" else "FETCH_ERROR", 1, Int::plus)
                             failedReads.incrementAndGet(); val reason = ResearchErrors.publisher(e)
+                            // Ordinary access restrictions may retain a provider-supplied excerpt.
+                            // No fallback over robots rules, legal restrictions, an unsafe transport,
+                            // or a page that was read but did not support the question.
+                            mayUseExcerpt = e is WebRequestException && e.statusCode in setOf(403, 429)
+                            if (reason in setOf(ResearchFailure.ROBOTS_DISALLOWED, ResearchFailure.ROBOTS_UNAVAILABLE,
+                                    ResearchFailure.PUBLISHER_LEGALLY_RESTRICTED, ResearchFailure.PUBLISHER_TLS_FAILED) ||
+                                e is PublisherPermissionException || e is WebRequestException && e.statusCode in setOf(401, 404, 410)) {
+                                rejectedLeads += HtmlDiscovery.canonicalUrl(candidate.url)
+                            }
                             publisherFailures += reason; access.merge(reason.name, 1, Int::plus); null
                         }
                         .also { finished = true }
@@ -309,7 +321,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
                     val finalSource = result ?: retained ?: candidate.instantAnswer?.takeIf {
                         LegacyTopicEvidence.summaryAllowed(activeQuestion) && EvidenceRanking.acceptable(it, activePlan)
                     }
-                    if (finalSource == null) recordSnippetFallback(candidate)
+                    if (finalSource == null && mayUseExcerpt) recordSnippetFallback(candidate)
                     finalSource
                 }
             } }.awaitAll().filterNotNull()
@@ -325,25 +337,36 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             reference != null && enough() -> emptyList()
             else -> discoveredLinks()
         }
-        readCandidates(links)
+        // The first result page must not exhaust the budget for a multi-part
+        // question. Keep two publisher reads for each remaining focused query.
+        val reserveFocusedReads = explicit.isEmpty() && plan.searches.size > 1 &&
+            (plan.focuses.size > 1 || FactualResearch.needsAnswerFocus(question) ||
+                plan.event != null || CurrentWeatherAnswer.handles(question))
+        val firstLimit = if (reserveFocusedReads) 8 - 2 * (plan.searches.size - 1) else 8
+        readCandidates(links, limit = firstLimit)
         if (explicit.isEmpty() && links.isNotEmpty() && sources.isEmpty() && deadline.permits(1000) && configured.size > 1) {
             val retry = plan.searches.getOrNull(1) ?: plan.searches.firstOrNull()
             if (retry != null) {
                 recoveryAttempts++
                 progress(ResearchStage.SEARCHING)
-                readCandidates(discover(retry, false, alternativeFirst = true).orEmpty())
+                readCandidates(discover(retry, false, alternativeFirst = true).orEmpty(),
+                    limit = if (reserveFocusedReads) 2 else 8)
             }
         }
         // Expand only after actual passages fail to cover the requested facets.
         if (explicit.isEmpty() && !enough() && !blocked && providerFailure != ResearchFailure.NETWORK_UNAVAILABLE) {
-            for (search in plan.searches.drop(1)) {
+            for ((index, search) in plan.searches.drop(1).withIndex()) {
                 if (readCount >= 8 || !deadline.permits() || rounds >= maxSearchAttempts) break
                 progress(ResearchStage.SEARCHING)
                 recoveryAttempts++
-                readCandidates(discover(search, false).orEmpty())
+                val laterQueries = plan.searches.size - index - 2
+                val limit = if (reserveFocusedReads) (8 - readCount - 2 * laterQueries).coerceAtLeast(0) else 8
+                readCandidates(discover(search, false).orEmpty(), limit = limit)
                 if (enough() || blocked) break
             }
         }
+        // A failed reformulation does not make the remaining first-pass leads useless.
+        if (reserveFocusedReads && !enough() && readCount < 8 && deadline.permits()) readCandidates(links)
         if (explicit.isEmpty() && biFallback && discoveryOverride == null && sources.isEmpty() &&
             (biIndex.matchesDirectory(query) || (discoveryFailed || discoveredCount == 0) && biIndex.supports(query)) && readCount < 8 &&
             rounds < maxSearchAttempts &&
@@ -407,9 +430,15 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             timeoutStage = if (readTimeouts.get() > 0) "PUBLISHER" else if (discoveryTimedOut) "PROVIDER" else "",
             extraction = extraction.toMap(), failure = failure,
             recoveryAttempts = recoveryAttempts, providers = usedProviders, publisherAccess = access.toMap())
+        val fallbackLink = if (!discoveryAllowed()) null else
+            ResearchLink.bestRead(question, selected, query) ?: if (explicit.isEmpty()) {
+                ResearchLink.bestUnread(question, eligible(rawDiscovered.toList()), rejectedLeads, query)
+            } else explicit.firstNotNullOfOrNull { url ->
+                ResearchLink.create("", url, false)?.takeUnless { it.url in rejectedLeads }
+            }
         ResearchOutcome(selected, failure, EvidenceRanking.conflicts(selected), if (selected.isEmpty() && possibleSpellings.size == 1)
             "Search found a possible spelling: **${possibleSpellings.single()}**${query.publicTopic?.language?.takeIf(String::isNotBlank)?.let { " ($it film)" }.orEmpty()}. Is that the film you mean?"
-        else "", metrics)
+        else "", metrics, fallbackLink)
         }
     }
 

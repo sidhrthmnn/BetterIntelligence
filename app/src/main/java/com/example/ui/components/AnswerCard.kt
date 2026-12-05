@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -55,6 +56,7 @@ internal fun AnswerCard(
     val uri = LocalUriHandler.current
     val colors = chatColors()
     val sources = remember(message.sourcesJson) { GroundingResult.sources(message.sourcesJson) }
+    val fallbackLink = remember(message.sourcesJson) { GroundingResult.fallbackLink(message.sourcesJson) }
     val sourceIds = remember(sources) { sources.map { it.id }.toSet() }
     val image = remember(sources) { sources.firstOrNull { it.imageUrl.isNotBlank() } }
     val reportForm = remember { BuildConfig.AI_REPORT_FORM_URL.toHttpUrlOrNull()?.takeIf { it.isHttps } }
@@ -167,6 +169,25 @@ internal fun AnswerCard(
                                 citationBg = colors.citationBg,
                                 citationText = colors.citationText,
                             )
+                        }
+                        if (fallbackLink != null && message.groundingStatus in
+                            setOf("WEB_UNAVAILABLE", "LOCAL_UNVERIFIED", "PARTIALLY_SUPPORTED", "SOURCES_ONLY")) {
+                            val host = fallbackLink.url.toHttpUrlOrNull()?.host.orEmpty()
+                            OutlinedButton(
+                                onClick = { runCatching { uri.openUri(fallbackLink.url) } },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("research_fallback_link"),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(if (fallbackLink.wasRead) "Open strongest source" else "Open best matching page",
+                                        style = MaterialTheme.typography.labelLarge)
+                                    Text(fallbackLink.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("$host · " + if (fallbackLink.wasRead) "Answer not fully verified" else "Page not verified",
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                            }
                         }
                         SourceReferences(
                             sources = sources,

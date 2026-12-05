@@ -89,10 +89,6 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         viewModelScope.launch(Dispatchers.IO) { repository.taskSettings.setResources(settings) }
     }
 
-    fun setTaskAccess(packageName: String, access: TaskAccess, allowed: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) { repository.setTaskScope(packageName, access, allowed) }
-    }
-
     fun reviewRequestedDownload(request: ModelDownloadApproval, approve: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             if (request !in repository.taskSettings.downloadApprovals.value) return@launch
@@ -155,28 +151,11 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     fun setDownloadNotificationsEnabled(value: Boolean) {
         com.example.service.DownloadQueueStore(getApplication()).setNotificationsEnabled(value)
     }
-    fun togglePolicyAppContext(policy: ClientAppPolicyEntity) {
-        viewModelScope.launch { repository.updateConnectedPolicy(policy.packageName) { it.copy(allowAppContext = !it.allowAppContext) } }
-    }
     fun updateClientPrimaryModel(policy: ClientAppPolicyEntity, modelId: Long?) {
         viewModelScope.launch { repository.updateConnectedPolicy(policy.packageName) { it.copy(primaryModelId = modelId) } }
     }
     fun updateClientFallbackModel(policy: ClientAppPolicyEntity, modelId: Long?) {
         viewModelScope.launch { repository.updateConnectedPolicy(policy.packageName) { it.copy(fallbackModelId = modelId) } }
-    }
-    fun revokeClientPermissions(policy: ClientAppPolicyEntity) {
-        viewModelScope.launch {
-            repository.updatePolicy(policy.copy(
-                isWhitelisted = false,
-                allowInference = false,
-                allowAppContext = false,
-                allowReadMemory = false,
-                allowWriteMemory = false,
-                primaryModelId = null,
-                fallbackModelId = null,
-                taskScopes = 0
-            ))
-        }
     }
     fun recheckDevice() { viewModelScope.launch(Dispatchers.IO) { repository.automaticSetup.checkDevice() } }
     fun setUpAutomatically(wifiOnly: Boolean, reviewed: com.example.engine.AutomaticModelPair?) {
@@ -865,39 +844,17 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         }
     }
 
-    fun setClientConnection(pkg: String, allowed: Boolean, grants: Set<TaskAccess> = emptySet()) {
+    fun setClientAllAccess(policy: ClientAppPolicyEntity, allowed: Boolean) {
         viewModelScope.launch {
-            repository.setClientConnection(pkg, allowed, TaskAccess.TEXT in grants, grants.fold(0) { bits, access -> bits or access.bit })
+            if (!repository.setClientAllAccess(policy, allowed)) {
+                _userMessage.value = "This connection changed. Review the app and try again."
+            }
         }
     }
 
     fun updatePolicyRateLimit(policy: ClientAppPolicyEntity, rateLimit: Int) {
         viewModelScope.launch {
             repository.updateConnectedPolicy(policy.packageName) { it.copy(rateLimitPerMin = rateLimit) }
-        }
-    }
-
-    fun togglePolicyInference(policy: ClientAppPolicyEntity) {
-        viewModelScope.launch {
-            repository.updateConnectedPolicy(policy.packageName) { it.copy(allowInference = !it.allowInference) }
-        }
-    }
-
-    fun togglePolicyReadMemory(policy: ClientAppPolicyEntity) {
-        viewModelScope.launch {
-            repository.updateConnectedPolicy(policy.packageName) { it.copy(allowReadMemory = !it.allowReadMemory) }
-        }
-    }
-
-    fun togglePolicyWriteMemory(policy: ClientAppPolicyEntity) {
-        viewModelScope.launch {
-            repository.updateConnectedPolicy(policy.packageName) { it.copy(allowWriteMemory = !it.allowWriteMemory) }
-        }
-    }
-
-    fun togglePolicyStructuredJson(policy: ClientAppPolicyEntity) {
-        viewModelScope.launch {
-            repository.updateConnectedPolicy(policy.packageName) { it.copy(allowStructuredJson = !it.allowStructuredJson) }
         }
     }
 

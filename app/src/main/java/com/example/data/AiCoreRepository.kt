@@ -1120,6 +1120,27 @@ class AiCoreRepository(
         if (!allowed) taskSettings.clearDownloadsFrom(pkg)
     }
 
+    /** Commit all I/O capabilities in one transaction after a deliberate UI change. */
+    internal suspend fun setClientAllAccess(reviewed: ClientAppPolicyEntity, enabled: Boolean): Boolean {
+        val pkg = reviewed.packageName
+        if (pkg == appContext.packageName) return false
+        // Enrollment refresh can invalidate a request after the user opened the app list.
+        if (enabled) {
+            val signer = com.example.ipc.LocalAiCaller.signer(appContext, pkg) ?: return false
+            registerClient(pkg)
+            if (signer != reviewed.signerDigest) return false
+        }
+        val updated = database.withTransaction {
+            val current = clientPolicyDao.getPolicyForPackage(pkg) ?: return@withTransaction false
+            if (current.isBlocked || current.signerDigest != reviewed.signerDigest) return@withTransaction false
+            clientPolicyDao.insertOrUpdatePolicy(ConnectedAppPermissions.set(current, enabled))
+            if (!enabled) memoryDao.revokeAll(pkg)
+            true
+        }
+        if (updated && !enabled) taskSettings.clearDownloadsFrom(pkg)
+        return updated
+    }
+
     suspend fun isPackageAllowed(packageName: String): Boolean {
         val policy = clientPolicyDao.getPolicyForPackage(packageName)
         return policy != null && policy.isWhitelisted && !policy.isBlocked

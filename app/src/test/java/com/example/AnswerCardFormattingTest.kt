@@ -3,7 +3,10 @@ package com.example
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +18,7 @@ import com.example.chat.ChatActivity
 import com.example.data.ChatMessageEntity
 import com.example.grounding.EvidenceSource
 import com.example.grounding.GroundingResult
+import com.example.grounding.ResearchLink
 import com.example.ui.components.AnswerCard
 import com.example.ui.components.ChatMarkdown
 import com.example.ui.components.MarkdownBlock
@@ -205,4 +209,29 @@ class AnswerCardFormattingTest {
         compose.onNodeWithTag("answer_actions").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithTag("source_cards_strip").fetchSemanticsNodes().size)
     }
+    @Test
+    fun incompleteAnswerOpensTheSelectedLinkWithoutShowingACitationBadge() {
+        val url = "https://publisher.example/orion/battery"
+        val opened = mutableListOf<String>()
+        val link = requireNotNull(ResearchLink.create("Orion battery capacity", url, false))
+        val message = ChatMessageEntity(
+            id = 13L, role = "assistant", content = "I couldn't verify the answer.",
+            groundingStatus = "WEB_UNAVAILABLE", sourcesJson = GroundingResult(fallbackLink = link).json(),
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalUriHandler provides object : UriHandler {
+                override fun openUri(uri: String) { opened += uri }
+            }) {
+                MyApplicationTheme(darkTheme = false) {
+                    AnswerCard(message, null, true, true, {}, {}, null)
+                }
+            }
+        }
+        compose.onNodeWithText("Search incomplete").assertIsDisplayed()
+        compose.onNodeWithText("publisher.example · Page not verified").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithTag("source_cards_strip").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("research_fallback_link").performClick()
+        compose.runOnIdle { assertEquals(listOf(url), opened) }
+    }
+
 }

@@ -5,9 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material3.*
@@ -20,10 +18,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.example.data.ClientAppPolicyEntity
-import com.example.tasks.TaskAccess
+import com.example.data.ConnectedAppPermissions
 import com.example.tasks.TaskModels
 import com.example.tasks.TaskType
 import com.example.ui.AiCoreViewModel
@@ -152,17 +152,9 @@ private fun AppAccessCard(
     lastStatus: String?
 ) {
     var expanded by rememberSaveable(policy.packageName) { mutableStateOf(false) }
-    var approving by rememberSaveable(policy.packageName) { mutableStateOf(false) }
     val textModels = installedModels.filter { TaskType.TEXT_GENERATION in TaskModels.capabilities(it) }
     val connected = policy.isWhitelisted && !policy.isBlocked
-    val taskPermissions = listOf(TaskAccess.TEXT, TaskAccess.VISION, TaskAccess.AUDIO, TaskAccess.VOICE, TaskAccess.INTENSIVE, TaskAccess.DOWNLOAD)
-    fun availability(access: TaskAccess): String? = when (access) {
-        TaskAccess.INTENSIVE -> "Required for image and audio analysis"
-        TaskAccess.DOWNLOAD -> "Each download still needs your approval"
-        TaskAccess.VOICE -> "Uses an installed offline Android voice"
-        else -> if (installedModels.none { model -> TaskModels.capabilities(model).any { it.access == access } })
-            "Install a compatible model first" else null
-    }
+    val fullAccess = ConnectedAppPermissions.isFull(policy)
     val context = LocalContext.current
     val icon by produceState<android.graphics.Bitmap?>(null, policy.packageName) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -193,30 +185,49 @@ private fun AppAccessCard(
                     val (badgeText, badgeTone) = when {
                         policy.isBlocked -> "Blocked" to StatusTone.ERROR
                         running -> "Using local AI" to StatusTone.PRIMARY
-                        connected -> "Connected" to StatusTone.SUCCESS
+                        fullAccess -> "Connected" to StatusTone.SUCCESS
+                        connected -> "Limited access" to StatusTone.WARNING
                         else -> "Awaiting approval" to StatusTone.WARNING
                     }
                     StatusPill(text = badgeText, tone = badgeTone, leadingDot = running)
                 }
-                FilledTonalButton(
-                    onClick = {
-                        if (connected || policy.isBlocked) expanded = !expanded else approving = true
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag(if (connected) "manage_app_${policy.packageName}" else "allow_app_${policy.packageName}")
-                ) {
-                    Text(if (expanded) "Done" else if (connected || policy.isBlocked) "Manage" else "Review")
+                if (connected || policy.isBlocked) {
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.testTag("manage_app_${policy.packageName}"),
+                    ) {
+                        Text(if (expanded) "Done" else "Manage")
+                    }
+                }
+            }
+            if (!policy.isBlocked) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Allow app access", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Text and media AI, structured results, app context, and access to read or write eligible shared memories. Each model download still needs approval.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = connected,
+                        onCheckedChange = { viewModel.setClientAllAccess(policy, it) },
+                        modifier = Modifier.testTag("all_permissions_${policy.packageName}").semantics {
+                            contentDescription = "Allow app access for ${policy.appName}"
+                        },
+                    )
+                }
+                if (connected && !fullAccess) {
+                    Text(
+                        "Previous limited access is still on. To grant all permissions, turn access off, then back on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             if (connected) {
                 val model = textModels.find { it.id == policy.primaryModelId }?.name?.substringBefore(" · ")
-                val scopes = taskPermissions.filter { access ->
-                    if (access == TaskAccess.TEXT) policy.allowInference else policy.taskScopes and access.bit != 0
-                }.filterNot { it in setOf(TaskAccess.INTENSIVE, TaskAccess.DOWNLOAD) }.map(::permissionLabel)
-                if (scopes.isNotEmpty()) {
-                    Text(scopes.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                }
                 if (policy.allowInference) {
                     Text(
                         model ?: "Automatic model",
@@ -236,17 +247,6 @@ private fun AppAccessCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(policy.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (connected) {
-                    taskPermissions.forEach { access ->
-                        val enabled = if (access == TaskAccess.TEXT) policy.allowInference else policy.taskScopes and access.bit != 0
-                        val detail = if (enabled && access in setOf(TaskAccess.VISION, TaskAccess.AUDIO) &&
-                            policy.taskScopes and TaskAccess.INTENSIVE.bit == 0
-                        ) "Also enable high-memory tasks" else availability(access)
-                        PermissionRow(permissionLabel(access), enabled, detail, tag = "permission_${access.name}") {
-                            if (access == TaskAccess.TEXT) viewModel.togglePolicyInference(policy)
-                            else viewModel.setTaskAccess(policy.packageName, access, !enabled)
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ModelSelectionRow(
                         label = "Preferred text model",
                         selectedId = policy.primaryModelId,
@@ -259,10 +259,6 @@ private fun AppAccessCard(
                         models = textModels,
                         onSelect = { viewModel.updateClientFallbackModel(policy, it) }
                     )
-                    PermissionRow("Structured text operations", policy.allowStructuredJson) { viewModel.togglePolicyStructuredJson(policy) }
-                    PermissionRow("App-specific context", policy.allowAppContext) { viewModel.togglePolicyAppContext(policy) }
-                    PermissionRow("Read shared memories", policy.allowReadMemory) { viewModel.togglePolicyReadMemory(policy) }
-                    PermissionRow("Write shared memories", policy.allowWriteMemory) { viewModel.togglePolicyWriteMemory(policy) }
                     Text("Requests per minute: ${policy.rateLimitPerMin}", style = MaterialTheme.typography.bodyMedium)
                     Slider(
                         value = policy.rateLimitPerMin.toFloat().coerceIn(1f, 120f),
@@ -272,14 +268,6 @@ private fun AppAccessCard(
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (connected) {
-                        TextButton(
-                            onClick = { viewModel.setClientConnection(policy.packageName, false); expanded = false },
-                            modifier = Modifier.testTag("revoke_permissions_${policy.packageName}")
-                        ) {
-                            Text("Disconnect", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
                     TextButton(onClick = { viewModel.toggleClientBlocked(policy.packageName, !policy.isBlocked) }) {
                         Text(if (policy.isBlocked) "Unblock app" else "Block app")
                     }
@@ -287,43 +275,6 @@ private fun AppAccessCard(
             }
         }
     }
-    if (approving) {
-        var grants by rememberSaveable { mutableIntStateOf(0) }
-        var text by rememberSaveable { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { approving = false },
-            title = { Text("Allow ${policy.appName}?") },
-            text = {
-                Column(Modifier.heightIn(max = 410.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    taskPermissions.forEach { access ->
-                        val selected = if (access == TaskAccess.TEXT) text else grants and access.bit != 0
-                        PermissionRow(permissionLabel(access), selected, availability(access), tag = "grant_${access.name}") {
-                            if (access == TaskAccess.TEXT) text = !text
-                            else grants = if (selected) grants and access.bit.inv() else grants or access.bit
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    modifier = Modifier.testTag("approve_connection"),
-                    enabled = text || grants != 0,
-                    onClick = {
-                        val selected = taskPermissions.filter { if (it == TaskAccess.TEXT) text else grants and it.bit != 0 }.toSet()
-                        viewModel.setClientConnection(policy.packageName, true, selected)
-                        approving = false
-                    }
-                ) { Text("Allow selected") }
-            },
-            dismissButton = { TextButton(onClick = { approving = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-private fun permissionLabel(access: TaskAccess): String = when (access) {
-    TaskAccess.TEXT -> "Text and proofreading"
-    TaskAccess.INTENSIVE -> "High-memory tasks"
-    else -> access.label
 }
 
 @Composable
@@ -353,16 +304,5 @@ private fun ModelSelectionRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PermissionRow(label: String, checked: Boolean, detail: String? = null, tag: String? = null, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        Switch(checked = checked, onCheckedChange = { onToggle() }, modifier = if (tag == null) Modifier else Modifier.testTag(tag))
     }
 }

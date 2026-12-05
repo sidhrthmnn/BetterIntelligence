@@ -15,7 +15,7 @@ import kotlinx.coroutines.runBlocking
 class ModelCollectionDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun installedModelsAndConnectionScopesStaySeparate() = runBlocking {
+    @Test fun installedModelsAndSingleAppPermissionStaySeparate() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("collectionUi") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".validation"))
@@ -42,22 +42,27 @@ class ModelCollectionDeviceTest {
         compose.onNodeWithTag("setting_Connected apps").assertDoesNotExist()
         compose.onNodeWithTag("setting_Models_Downloads").assertExists()
 
-        val pkg = "com.example.betterclient.selectionfixture"
+        val pkg = InstrumentationRegistry.getInstrumentation().context.packageName
         repository.registerClient(pkg)
         try {
             compose.onNodeWithTag("nav_open").performClick()
             compose.onNodeWithTag("nav_CONNECT").performClick()
-            compose.onNodeWithTag("connect_list").performScrollToNode(hasTestTag("allow_app_$pkg"))
-            compose.onNodeWithTag("allow_app_$pkg").performClick()
-            compose.onNodeWithTag("approve_connection").assertIsNotEnabled()
-            compose.onNodeWithTag("grant_TEXT").assertIsOff()
-            compose.onNodeWithTag("grant_VISION").assertIsOff()
-            compose.onNodeWithTag("grant_TEXT").performClick()
-            compose.onNodeWithTag("approve_connection").assertIsEnabled().performClick()
+            val switch = "all_permissions_$pkg"
+            compose.onNodeWithTag("connect_list").performScrollToNode(hasTestTag(switch))
+            compose.onNodeWithTag(switch).assertIsOff().performClick()
             compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("manage_app_$pkg")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(switch).assertIsOn()
             assertEquals("READY", repository.taskAccessStatus(pkg, TaskAccess.TEXT))
-            assertEquals("DENIED", repository.taskAccessStatus(pkg, TaskAccess.VISION, intensive = true))
-            assertEquals("DENIED", repository.taskAccessStatus(pkg, TaskAccess.DOWNLOAD))
+            assertEquals("READY", repository.taskAccessStatus(pkg, TaskAccess.VISION, intensive = true))
+            assertEquals("READY", repository.taskAccessStatus(pkg, TaskAccess.DOWNLOAD))
+            assertTrue(repository.checkSecurityAndRateLimit(pkg, "READ_MEMORY").first)
+            compose.onNodeWithTag("manage_app_$pkg").performClick()
+            compose.onNodeWithTag("permission_TEXT").assertDoesNotExist()
+            compose.onNodeWithTag("permission_VISION").assertDoesNotExist()
+            compose.onNodeWithTag(switch).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("manage_app_$pkg")).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag(switch).assertIsOff()
+            assertEquals("APPROVAL_REQUIRED", repository.taskAccessStatus(pkg, TaskAccess.DOWNLOAD))
             assertFalse(repository.checkSecurityAndRateLimit(pkg, "READ_MEMORY").first)
         } finally {
             repository.deletePolicy(pkg)

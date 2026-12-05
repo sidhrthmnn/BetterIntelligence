@@ -201,7 +201,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 val idOfResponse = row.id
                 mutableActivity.update { it?.copy(messageId = idOfResponse) }
                 val result = answer(question, history, entry, id, idOfResponse)
-                val sourceJson = GroundingResult(sources = result.sources).json()
+                val sourceJson = GroundingResult(sources = result.sources, fallbackLink = result.fallbackLink).json()
                 repository.updateChatMessage(row.copy(content = result.text.ifBlank { "The model returned an empty response. Try again." },
                     modelName = result.model, groundingStatus = result.status, sourcesJson = sourceJson,
                     messageState = if (result.limited) "LENGTH_LIMIT" else "COMPLETE"))
@@ -264,7 +264,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         if (mayFollowUp && AnswerRoutingPolicy.shouldResearchAfterLocalAnswer(route, local.text)) {
             val found = web(route.copy(path = AnswerPath.WEB_GROUNDED, reusedSources = emptyList()))
             if (found.status != "WEB_UNAVAILABLE" || local.text.isBlank()) return found
-            return local.copy(text = local.text + "\n\nWeb sources did not resolve this question.", status = "LOCAL_UNVERIFIED")
+            return local.copy(text = local.text + "\n\nWeb sources did not resolve this question.", status = "LOCAL_UNVERIFIED",
+                fallbackLink = found.fallbackLink)
         }
         return local.copy(text = if (attached == null) ChatAnswerPolicy.finishLocal(question, local.text) else local.text)
     }

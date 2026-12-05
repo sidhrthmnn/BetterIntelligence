@@ -48,3 +48,18 @@ The self-contained model-browser prototype was exercised at 320 and 390 CSS pixe
 A finite publisher sample cannot establish an exhaustive global event calendar. Missing start times, zones or conflicting halls/dates remain explicit partial answers. There is no bypass for robots restrictions, unavailable robots policy, CAPTCHA, private networks, TLS validation, login-only or JavaScript-only pages. Additional discovery providers need a permitted configured implementation; no new provider key or endpoint is silently installed.
 
 Only the named live event query and local-model budget check are new physical inference measurements in this change. The full eight-question matrix is fixture-based, and no population-level answer-success rate or GPU/NPU performance claim is inferred from it.
+
+### Bounded discovery and incomplete answers
+
+The reading queue prioritizes distinct publishers and uncovered parts of a question.
+Multi-part research reserves two of its eight publisher reads per remaining focused
+query. Explicit URLs do not trigger web discovery and retain their three-link limit.
+Search-result metadata can order pages but does not establish a claim. A publisher
+that refused a read through robots rules, or whose page was read and found
+irrelevant, cannot be restored as search-excerpt evidence.
+
+If an answer is partial or cannot be verified, the answer card can show one
+publisher link separately from citations. It prefers a source BI actually read.
+An unread search result must match the subject and relevant date, and is labeled
+as unverified. BI does not open it automatically, use it to generate the answer,
+or invent a URL if no credible lead was found.

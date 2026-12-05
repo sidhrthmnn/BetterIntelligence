@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.*
 import com.example.engine.EngineManager
 import com.example.ipc.LocalAiAccess
+import com.example.tasks.TaskAccess
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -75,6 +76,55 @@ class ClientAccessTest {
         assertEquals("MODEL_REQUIRED", status.getString("status"))
         assertFalse(status.getBoolean("model_loaded"))
         assertEquals("", status.getString("active_model"))
+    }
+
+    @Test fun singleAppGrantUpgradesOnlyReviewedConnectionAndRevokesEverything() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val repository = AiCoreRepository(context, db, EngineManager(context), SettingsPreferencesRepository(context))
+        val pkg = "example.keyboard"
+        val other = "example.reader"
+        org.robolectric.Shadows.shadowOf(context.packageManager).installPackage(android.content.pm.PackageInfo().apply {
+            packageName = pkg
+            applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg; uid = 21014 }
+            signingInfo = android.content.pm.SigningInfo().also { info ->
+                org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowSigningInfo>(info)
+                    .setSignatures(arrayOf(android.content.pm.Signature(byteArrayOf(1, 2, 3))))
+            }
+        })
+        repository.registerClient(pkg)
+        repository.registerClient(other)
+        repository.setClientConnection(pkg, allowed = true, text = true)
+        val limited = db.clientPolicyDao().getPolicyForPackage(pkg)!!
+        assertFalse(ConnectedAppPermissions.isFull(limited))
+        assertEquals("DENIED", repository.taskAccessStatus(pkg, TaskAccess.VISION))
+        assertFalse(repository.checkSecurityAndRateLimit(pkg, "READ_MEMORY").first)
+        assertNotNull(limited.signerDigest)
+        assertFalse(repository.setClientAllAccess(limited.copy(signerDigest = "stale"), true))
+        assertFalse(repository.setClientAllAccess(db.clientPolicyDao().getPolicyForPackage(other)!!, true))
+        assertFalse(ConnectedAppPermissions.isFull(db.clientPolicyDao().getPolicyForPackage(pkg)!!))
+
+        val memory = db.memoryDao().insertMemory(MemorySnippetEntity(title = "Private note", content = "personal", category = "personal", sourceApp = "Manual"))
+        assertTrue(repository.setClientAllAccess(limited, true))
+        val full = db.clientPolicyDao().getPolicyForPackage(pkg)!!
+        assertTrue(ConnectedAppPermissions.isFull(full))
+        TaskAccess.entries.forEach { assertEquals("READY", repository.taskAccessStatus(pkg, it)) }
+        assertEquals("READY", repository.taskAccessStatus(pkg, TaskAccess.VISION, intensive = true))
+        for (scope in listOf("STRUCTURED_JSON", "APP_CONTEXT", "READ_MEMORY", "WRITE_MEMORY")) {
+            assertTrue(repository.checkSecurityAndRateLimit(pkg, scope).first)
+            assertFalse(repository.checkSecurityAndRateLimit(other, scope).first)
+        }
+        assertFalse(repository.querySharedMemoriesAsJson(pkg, "", 10).contains("Private note"))
+        repository.shareMemory(pkg, memory, true)
+        assertTrue(repository.querySharedMemoriesAsJson(pkg, "", 10).contains("Private note"))
+
+        assertTrue(repository.setClientAllAccess(full, false))
+        assertEquals("APPROVAL_REQUIRED", repository.clientAccessStatus(pkg))
+        assertTrue(db.memoryDao().grants(pkg).isEmpty())
+        assertFalse(repository.checkSecurityAndRateLimit(pkg, "WRITE_MEMORY").first)
+        assertEquals(0, db.clientPolicyDao().getPolicyForPackage(pkg)!!.taskScopes)
+        repository.updatePolicy(limited.copy(isBlocked = true))
+        assertFalse(repository.setClientAllAccess(limited, true))
     }
 
     @Test fun startupLoadingUsesCompatibleBusyStatusRatherThanAskingForAnotherDownload() = runBlocking {

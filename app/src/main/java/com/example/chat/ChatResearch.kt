@@ -40,8 +40,10 @@ internal class ChatResearch(private val coordinator: GroundingCoordinator, priva
             val missing = evidence.status in setOf("NEEDS_LOCATION", "NEEDS_SUBJECT")
             if (missing) return ChatOutput(evidence.notice, status = evidence.status)
             val recovery = AnswerRoutingPolicy.recover(route, evidence.failure)
-            return ChatOutput(recovery.notice.ifBlank { evidence.notice }, status = "WEB_UNAVAILABLE")
+            return ChatOutput(recovery.notice.ifBlank { evidence.notice }, status = "WEB_UNAVAILABLE", fallbackLink = evidence.fallbackLink)
         }
+
+        val bestLink by lazy { ResearchLink.bestRead(route.question, evidence.sources) ?: evidence.fallbackLink }
 
         // A scoped observation or schedule can answer directly from the full publisher passages.
         val direct = CurrentWeatherAnswer.resolve(route.question, evidence.sources) ?:
@@ -49,13 +51,15 @@ internal class ChatResearch(private val coordinator: GroundingCoordinator, priva
         if (direct != null) {
             report(evidence, direct)
             return ChatOutput(direct.text, sources = evidence.sources,
-                status = if (direct.support == AnswerSupport.CITED) "EVIDENCE_CITED" else "PARTIALLY_SUPPORTED")
+                status = if (direct.support == AnswerSupport.CITED) "EVIDENCE_CITED" else "PARTIALLY_SUPPORTED",
+                fallbackLink = if (direct.support == AnswerSupport.CITED) null else bestLink)
         }
         if (SoftwareReleaseAnswer.reference(route.question) != null) {
             val release = SoftwareReleaseAnswer.resolve(route.question, evidence.sources)
             report(evidence, release)
             return ChatOutput(release?.text ?: "I found related pages, but could not confirm which version the official release index lists as stable.",
-                sources = evidence.sources, status = if (release == null) "SOURCES_ONLY" else "EVIDENCE_CITED")
+                sources = evidence.sources, status = if (release == null) "SOURCES_ONLY" else "EVIDENCE_CITED",
+                fallbackLink = if (release == null) bestLink else null)
         }
         if (EventQuery.parse(route.question) != null) {
             val extracted = EvidenceAnswer.resolve("", evidence.sources, route.question)
@@ -78,9 +82,9 @@ internal class ChatResearch(private val coordinator: GroundingCoordinator, priva
         report(evidence, final)
         return when (final.support) {
             AnswerSupport.CITED -> ChatOutput(final.text, draft.model, evidence.sources, "EVIDENCE_CITED")
-            AnswerSupport.PARTIAL -> ChatOutput(final.text, draft.model, evidence.sources, "PARTIALLY_SUPPORTED")
+            AnswerSupport.PARTIAL -> ChatOutput(final.text, draft.model, evidence.sources, "PARTIALLY_SUPPORTED", fallbackLink = bestLink)
             AnswerSupport.INSUFFICIENT -> ChatOutput("I found relevant pages, but they did not establish the requested facts.",
-                sources = evidence.sources, status = "SOURCES_ONLY")
+                sources = evidence.sources, status = "SOURCES_ONLY", fallbackLink = bestLink)
         }
     }
 

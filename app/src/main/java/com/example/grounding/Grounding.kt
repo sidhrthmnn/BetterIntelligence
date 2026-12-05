@@ -61,7 +61,7 @@ enum class ResearchFailure(val notice: String) {
         val BLOCKED = PROVIDER_RATE_LIMITED
     }
 }
-data class ResearchOutcome(val sources: List<EvidenceSource>, val failure: ResearchFailure? = null, val conflicts: List<String> = emptyList(), val clarification: String = "", val metrics: ResearchMetrics = ResearchMetrics())
+data class ResearchOutcome(val sources: List<EvidenceSource>, val failure: ResearchFailure? = null, val conflicts: List<String> = emptyList(), val clarification: String = "", val metrics: ResearchMetrics = ResearchMetrics(), val fallbackLink: ResearchLink? = null)
 
 data class EvidenceSource(val id: Int, val title: String, val url: String, val excerpt: String,
     val retrievedAt: Long, val updatedAt: String = "", val kind: String = "ARTICLE_SUMMARY", val dateKind: String = "",
@@ -71,8 +71,8 @@ data class EvidenceSource(val id: Int, val title: String, val url: String, val e
 
 data class PreparedEvidence(val prompt: String, val sources: List<EvidenceSource>)
 
-data class GroundingResult(val status: String = "LOCAL", val sources: List<EvidenceSource> = emptyList(), val notice: String = "", val failure: ResearchFailure? = null, val metrics: ResearchMetrics = ResearchMetrics()) {
-    fun json(): String = JSONArray().apply { sources.forEach { source -> put(JSONObject()
+data class GroundingResult(val status: String = "LOCAL", val sources: List<EvidenceSource> = emptyList(), val notice: String = "", val failure: ResearchFailure? = null, val metrics: ResearchMetrics = ResearchMetrics(), val fallbackLink: ResearchLink? = null) {
+    private fun sourcesArray() = JSONArray().apply { sources.forEach { source -> put(JSONObject()
         .put("id", source.id).put("title", source.title).put("url", source.url).put("excerpt", source.excerpt)
         .put("retrievedAt", source.retrievedAt).put("updatedAt", source.updatedAt).put("kind", source.kind).put("dateKind", source.dateKind)
         .put("author", source.author).put("publishedAt", source.publishedAt).put("modifiedAt", source.modifiedAt).put("canonicalUrl", source.canonicalUrl)
@@ -81,10 +81,19 @@ data class GroundingResult(val status: String = "LOCAL", val sources: List<Evide
             if (ConversationalResearch.validPublicQuery(source.publicQuery)) put("publicQuery", source.publicQuery)
             if (PublicTopics.validLanguage(source.publicLanguage)) put("publicLanguage", source.publicLanguage)
             if (source.events.isNotEmpty()) put("events", EventEvidence.json(source.events))
-            if (GroundingPolicy.publicHttpsUrl(source.imageUrl)) { put("imageUrl", source.imageUrl); put("imageAlt", source.imageAlt.take(160)) } }) } }.toString()
+            if (GroundingPolicy.publicHttpsUrl(source.imageUrl)) { put("imageUrl", source.imageUrl); put("imageAlt", source.imageAlt.take(160)) } }) } }
+    fun json(): String = fallbackLink?.let { link ->
+        JSONObject().put("sources", sourcesArray()).put("fallbackLink",
+            JSONObject().put("title", link.title).put("url", link.url).put("wasRead", link.wasRead)).toString()
+    } ?: sourcesArray().toString()
     companion object {
+        fun fallbackLink(json: String): ResearchLink? = runCatching {
+            val link = JSONObject(json).optJSONObject("fallbackLink") ?: return@runCatching null
+            ResearchLink.create(link.optString("title"), link.optString("url"), link.optBoolean("wasRead"))
+        }.getOrNull()
+
         fun sources(json: String): List<EvidenceSource> = runCatching {
-            val array = JSONArray(json)
+            val array = if (json.trimStart().startsWith("{")) JSONObject(json).getJSONArray("sources") else JSONArray(json)
             (0 until array.length().coerceAtMost(5)).mapNotNull { index ->
                 val item = array.getJSONObject(index)
                 item.optString("url").takeIf(GroundingPolicy::publicHttpsUrl)?.let { url ->
@@ -429,7 +438,7 @@ class GroundingCoordinator(private val providers: Map<SearchProviderId, SearchPr
                 GroundingResult("NEEDS_SUBJECT", notice = outcome.clarification.take(400), metrics = outcome.metrics)
             else if (sources.isEmpty()) {
                 val failure = outcome.failure ?: ResearchFailure.INSUFFICIENT_EVIDENCE
-                GroundingResult(failure.name, notice = failure.notice, failure = failure, metrics = outcome.metrics.copy(failure = failure))
+                GroundingResult(failure.name, notice = failure.notice, failure = failure, metrics = outcome.metrics.copy(failure = failure), fallbackLink = outcome.fallbackLink)
             }
             else {
                 synchronized(this) {
@@ -438,7 +447,7 @@ class GroundingCoordinator(private val providers: Map<SearchProviderId, SearchPr
                         cache[key] = now() to sources
                     }
                 }
-                GroundingResult("SOURCES_RETRIEVED", sources, metrics = outcome.metrics)
+                GroundingResult("SOURCES_RETRIEVED", sources, metrics = outcome.metrics, fallbackLink = outcome.fallbackLink)
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {

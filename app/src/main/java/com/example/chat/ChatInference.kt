@@ -16,7 +16,8 @@ import com.example.tasks.runMediaTask
 import kotlinx.coroutines.flow.first
 
 internal data class ChatOutput(val text: String, val model: String = "", val sources: List<EvidenceSource> = emptyList(),
-    val status: String = "LOCAL", val limited: Boolean = false)
+    val status: String = "LOCAL", val limited: Boolean = false,
+    val fallbackLink: com.example.grounding.ResearchLink? = null)
 
 /** The application calls the same native engine and scheduler as its clients.
  * No Binder round trip, client policy or shared-app memory enters a private chat. */

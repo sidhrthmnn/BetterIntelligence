@@ -21,16 +21,24 @@ class DiscoveryChain(private val providers: List<ConfiguredDiscovery>, private v
     suspend fun discover(query: ResearchQuery, broad: Boolean, alternativeFirst: Boolean): DiscoveryResult {
         val deadline = currentCoroutineContext()[ResearchDeadline] ?: ResearchDeadline(timeouts.overallMs)
         val found = mutableListOf<ResearchCandidate>()
-        var last = DiscoveryResult(emptyList(), DiscoveryState.EMPTY)
+        var diagnostic = DiscoveryResult(emptyList(), DiscoveryState.EMPTY)
+        fun usefulness(state: DiscoveryState) = when (state) {
+            DiscoveryState.FOUND, DiscoveryState.EMPTY -> 0
+            DiscoveryState.UNAVAILABLE -> 1
+            DiscoveryState.MALFORMED, DiscoveryState.TIMEOUT -> 2
+            DiscoveryState.NETWORK_UNAVAILABLE -> 3
+            DiscoveryState.BLOCKED, DiscoveryState.RATE_LIMITED -> 4
+        }
         var attempts = 0
         val defaults = providers.distinctBy { it.name }.take(6)
         val options = if (alternativeFirst) defaults.sortedBy { it.name in used } else defaults
         var contributing = 0
         for ((index, configured) in options.withIndex()) {
             if (!allowed()) return DiscoveryResult(emptyList(), DiscoveryState.BLOCKED)
-            if (!deadline.permits(500) || calls >= 6) break
+            if (!deadline.permits(500)) break
             val circuit = synchronized(circuits) { circuits.getOrPut(configured.name) { DiscoveryCircuit() } }
             val key = configured.name to ExaDiscovery.searchText(query, broad).lowercase(java.util.Locale.ROOT)
+            if (key !in cache && calls >= 6) break
             val result = cache[key] ?: run {
                 circuit.unavailable()?.let { return@run DiscoveryResult(emptyList(), it, attempts = 0) }
                 calls++; used += configured.name
@@ -46,23 +54,33 @@ class DiscoveryChain(private val providers: List<ConfiguredDiscovery>, private v
                 circuit.record(response)
                 response.also { cache[key] = it }
             }
-            last = result; attempts += result.attempts
-            found += result.candidates.filter { GroundingPolicy.publicHttpsUrl(it.url) }.map {
+            if (usefulness(result.state) >= usefulness(diagnostic.state)) diagnostic = result
+            attempts += result.attempts
+            val safe = result.candidates.filter { GroundingPolicy.publicHttpsUrl(it.url) }.map {
                 it.copy(provider = it.provider.ifBlank { configured.name })
             }
-            // Retain useful partial results even if a provider reported a
-            // trailing failure. Empty/failed primaries do not suppress fallback.
-            if (result.candidates.any { query.candidateRelevant("${it.title} ${it.url}", it.routingHint) &&
-                    !ExactIdentity.urlConflicts(query.question, it.url) }) contributing++
-            val relevantFound = found.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }.count {
-                query.candidateRelevant("${it.title} ${it.url}", it.routingHint) && !ExactIdentity.urlConflicts(query.question, it.url)
-            }
-            if (contributing >= (if (corroborate) 2 else 1) && relevantFound >= 3) break
+            found += safe
+            fun relevant(lead: ResearchCandidate) =
+                query.candidateRelevant("${lead.title} ${lead.url}", lead.routingHint) &&
+                    !ExactIdentity.urlConflicts(query.question, lead.url)
+            // Retain useful partial results even if a provider reported a trailing failure.
+            if (safe.any(::relevant)) contributing++
+            val matches = found.filter(::relevant).distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
+            val publishers = matches.distinctBy { EvidenceRanking.publisher(it.url) }.size
+            if (contributing >= (if (corroborate) 2 else 1) && matches.size >= 3 && publishers >= 2) break
             // One provider's DNS/network failure does not establish that another
             // configured host is unreachable. The shared deadline bounds both.
         }
-        return last.copy(candidates = found.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
-            .sortedByDescending { query.score("${it.title} ${it.url} ${it.routingHint}") }.take(14),
-            state = if (found.isNotEmpty()) DiscoveryState.FOUND else last.state, attempts = attempts.coerceAtLeast(1))
+        val perPublisher = mutableMapOf<String, Int>()
+        val ordered = found.sortedWith(compareByDescending<ResearchCandidate> {
+            query.candidateRelevant("${it.title} ${it.url}", it.routingHint) &&
+                !ExactIdentity.urlConflicts(query.question, it.url)
+        }.thenByDescending { query.score("${it.title} ${it.url} ${it.routingHint}") })
+            .distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
+            .filter { perPublisher.merge(EvidenceRanking.publisher(it.url), 1, Int::plus)!! <= 4 }
+            .take(14)
+        return diagnostic.copy(candidates = ordered,
+            state = if (ordered.isNotEmpty()) DiscoveryState.FOUND else diagnostic.state,
+            attempts = attempts.coerceAtLeast(1))
     }
 }
