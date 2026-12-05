@@ -96,6 +96,11 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         val transport = fetcher.session(24)
         val permitted: suspend (String) -> Boolean = { discoveryAllowed() && robots.requireAllowed(it, transport) }
         val explicit = plan.explicitUrls
+        val predecessor = if (explicit.isEmpty()) ExactIdentity.sequelFallback(question) else null
+        // A broad reformulation must leave room for an explicit predecessor
+        // lookup. That evidence can explain uncertainty, not confirm a sequel.
+        val targetedSearchLimit = maxSearchAttempts - if (predecessor != null && maxSearchAttempts > 1) 1 else 0
+        val targetedReadLimit = if (predecessor != null) 6 else 8
         val query = ResearchQuery(question, java.time.LocalDate.now(clock))
         val possibleSpellings = linkedSetOf<String>()
         val rawDiscovered = java.util.Collections.synchronizedList(mutableListOf<ResearchCandidate>())
@@ -133,7 +138,8 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             val outgoing = ExaDiscovery.searchText(resolvedQuery, broad).lowercase(java.util.Locale.ROOT)
             if (outgoing.isBlank() || !executedSearches.add("$outgoing|$alternativeFirst")) return emptyList()
             if (!discoveryAllowed()) { discoveryFailed = true; providerFailure = ResearchFailure.PROVIDER_ACCESS_DENIED; return null }
-            if (rounds >= maxSearchAttempts) return emptyList()
+            val searchLimit = if (activeQuestion == question) targetedSearchLimit else maxSearchAttempts
+            if (rounds >= searchLimit) return emptyList()
             rounds++
             if (!deadline.permits()) { discoveryTimedOut = true; providerFailure = ResearchFailure.PROVIDER_TIMEOUT; return null }
             val result = withTimeoutOrNull(remaining().coerceAtLeast(1)) {
@@ -239,7 +245,8 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         suspend fun readCandidates(candidates: List<ResearchCandidate>, activePlan: ResearchPlan = plan,
             activeQuery: ResearchQuery = query, activeQuestion: String = question, limit: Int = 8) {
         val covered = sources.flatMap { activePlan.coverage(it.excerpt) }.toSet()
-        val maxReads = minOf(limit, (8 - readCount).coerceAtLeast(0))
+        val readLimit = if (activeQuestion == question) targetedReadLimit else 8
+        val maxReads = minOf(limit, (readLimit - readCount).coerceAtLeast(0))
         val direct = activePlan.explicitUrls.isNotEmpty()
         val ordered = if (direct) candidates.distinctBy { HtmlDiscovery.canonicalUrl(it.url) }
             .filter { HtmlDiscovery.canonicalUrl(it.url) !in attempted }.take(maxReads)
@@ -342,7 +349,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         val reserveFocusedReads = explicit.isEmpty() && plan.searches.size > 1 &&
             (plan.focuses.size > 1 || FactualResearch.needsAnswerFocus(question) ||
                 plan.event != null || CurrentWeatherAnswer.handles(question))
-        val firstLimit = if (reserveFocusedReads) 8 - 2 * (plan.searches.size - 1) else 8
+        val firstLimit = if (reserveFocusedReads) targetedReadLimit - 2 * (plan.searches.size - 1) else targetedReadLimit
         readCandidates(links, limit = firstLimit)
         if (explicit.isEmpty() && links.isNotEmpty() && sources.isEmpty() && deadline.permits(1000) && configured.size > 1) {
             val retry = plan.searches.getOrNull(1) ?: plan.searches.firstOrNull()
@@ -356,17 +363,17 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
         // Expand only after actual passages fail to cover the requested facets.
         if (explicit.isEmpty() && !enough() && !blocked && providerFailure != ResearchFailure.NETWORK_UNAVAILABLE) {
             for ((index, search) in plan.searches.drop(1).withIndex()) {
-                if (readCount >= 8 || !deadline.permits() || rounds >= maxSearchAttempts) break
+                if (readCount >= targetedReadLimit || !deadline.permits() || rounds >= targetedSearchLimit) break
                 progress(ResearchStage.SEARCHING)
                 recoveryAttempts++
                 val laterQueries = plan.searches.size - index - 2
-                val limit = if (reserveFocusedReads) (8 - readCount - 2 * laterQueries).coerceAtLeast(0) else 8
+                val limit = if (reserveFocusedReads) (targetedReadLimit - readCount - 2 * laterQueries).coerceAtLeast(0) else targetedReadLimit
                 readCandidates(discover(search, false).orEmpty(), limit = limit)
                 if (enough() || blocked) break
             }
         }
         // A failed reformulation does not make the remaining first-pass leads useless.
-        if (reserveFocusedReads && !enough() && readCount < 8 && deadline.permits()) readCandidates(links)
+        if (reserveFocusedReads && !enough() && readCount < targetedReadLimit && deadline.permits()) readCandidates(links)
         if (explicit.isEmpty() && biFallback && discoveryOverride == null && sources.isEmpty() &&
             (biIndex.matchesDirectory(query) || (discoveryFailed || discoveredCount == 0) && biIndex.supports(query)) && readCount < 8 &&
             rounds < maxSearchAttempts &&
@@ -380,8 +387,7 @@ class PublicWebResearch(private val fetcher: WebFetcher = SearchHttp(), private 
             readCandidates(eligible(own.candidates))
         }
         var activeRankingPlan = plan
-        val sequelFallback = if (explicit.isEmpty() && sources.isEmpty() && !blocked && providerFailure != ResearchFailure.NETWORK_UNAVAILABLE)
-            ExactIdentity.sequelFallback(question) else null
+        val sequelFallback = predecessor?.takeIf { sources.isEmpty() && !blocked && providerFailure != ResearchFailure.NETWORK_UNAVAILABLE }
         if (sequelFallback != null && readCount < 8 && deadline.permits(1200)) {
             val fallbackQuestion = sequelFallback.second
             val fallbackPlan = ResearchPlanner.plan(fallbackQuestion, java.time.LocalDate.now(clock))
