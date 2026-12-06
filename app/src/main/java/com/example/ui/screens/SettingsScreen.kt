@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,9 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.AppearanceMode
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
 import com.example.ui.components.*
@@ -31,8 +35,6 @@ import com.example.ui.theme.AmoledBg
 import com.example.ui.theme.AmoledCard
 import com.example.ui.theme.BrandIndigo
 import com.example.ui.theme.BrandIndigoLight
-import com.example.ui.theme.SlateDarkBg
-import com.example.ui.theme.SlateDarkCard
 import com.example.ui.theme.SlateLightBg
 import com.example.ui.theme.SlateLightSurface
 
@@ -61,11 +63,7 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
             InsetGroup {
                 SettingsNavigationRow(
                     title = "Appearance",
-                    subtitle = when (appearance) {
-                        "LIGHT" -> "Light"
-                        "AMOLED" -> "AMOLED"
-                        else -> "Dark"
-                    },
+                    subtitle = if (appearance == AppearanceMode.LIGHT) "Light" else "AMOLED",
                     icon = Icons.Default.Palette,
                     modifier = Modifier.testTag("setting_Appearance"),
                     onClick = { viewModel.selectTab(AppTab.APPEARANCE) },
@@ -224,7 +222,7 @@ fun ModelsDownloadsPreferences(viewModel: AiCoreViewModel) {
 }
 
 private data class ThemePreviewOption(
-    val value: String,
+    val value: AppearanceMode,
     val label: String,
     val detail: String,
     val canvas: Color,
@@ -235,17 +233,21 @@ private data class ThemePreviewOption(
 @Composable
 fun AppearanceScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
+    AppearanceOptions(appearance, viewModel::setAppearance)
+}
+
+@Composable
+internal fun AppearanceOptions(appearance: AppearanceMode, onSelect: (AppearanceMode) -> Unit) {
     val options = listOf(
-        ThemePreviewOption("LIGHT", "Light", "Warm paper canvas with Indigo accents", SlateLightBg, SlateLightSurface, BrandIndigo),
-        ThemePreviewOption("DARK", "Dark", "Neutral obsidian canvas with Violet accents", SlateDarkBg, SlateDarkCard, BrandIndigoLight),
-        ThemePreviewOption("AMOLED", "AMOLED", "True pitch-black OLED canvas with Violet accents", AmoledBg, AmoledCard, BrandIndigoLight),
+        ThemePreviewOption(AppearanceMode.LIGHT, "Light", "Warm paper canvas with Indigo accents", SlateLightBg, SlateLightSurface, BrandIndigo),
+        ThemePreviewOption(AppearanceMode.AMOLED, "AMOLED", "True pitch-black OLED canvas with Violet accents", AmoledBg, AmoledCard, BrandIndigoLight),
     )
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SectionLabel("Theme")
-        InsetGroup {
+        InsetGroup(Modifier.selectableGroup()) {
             options.forEachIndexed { index, option ->
                 val selected = appearance == option.value
                 Row(
@@ -255,15 +257,15 @@ fun AppearanceScreen(viewModel: AiCoreViewModel) {
                             if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
                             else Color.Transparent
                         )
-                        .clickable { viewModel.setAppearance(option.value) }
+                        .testTag("appearance_" + option.value.name)
+                        .selectable(selected = selected, onClick = { onSelect(option.value) }, role = Role.RadioButton)
                         .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     RadioButton(
                         selected = selected,
-                        onClick = { viewModel.setAppearance(option.value) },
-                        modifier = Modifier.testTag("appearance_${option.value}")
+                        onClick = null,
                     )
                     Surface(
                         Modifier.size(width = 44.dp, height = 32.dp),

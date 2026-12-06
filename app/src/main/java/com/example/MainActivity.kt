@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.chat.ChatViewModel
+import com.example.data.AppearanceMode
 import com.example.service.ModelDownloadQueue
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
@@ -51,11 +52,11 @@ class MainActivity : ComponentActivity() {
             val appearance by viewModel.appearance.collectAsState()
             LaunchedEffect(appearance) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = appearance == "LIGHT"
-                    isAppearanceLightNavigationBars = appearance == "LIGHT"
+                    isAppearanceLightStatusBars = appearance == AppearanceMode.LIGHT
+                    isAppearanceLightNavigationBars = appearance == AppearanceMode.LIGHT
                 }
             }
-            MyApplicationTheme(darkTheme = appearance != "LIGHT", amoled = appearance == "AMOLED") { MainAppContent(viewModel, chat) }
+            MyApplicationTheme(darkTheme = appearance == AppearanceMode.AMOLED) { MainAppContent(viewModel, chat) }
         }
     }
 }

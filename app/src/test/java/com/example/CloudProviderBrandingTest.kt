@@ -36,7 +36,7 @@ class CloudProviderBrandingTest {
         val dark = mutableStateOf(true)
         var opened: CloudProviderId? = null
         compose.setContent {
-            MyApplicationTheme(darkTheme = dark.value, amoled = dark.value) {
+            MyApplicationTheme(darkTheme = dark.value) {
                 Surface {
                     Column(Modifier.fillMaxWidth()) {
                         InsetGroup {

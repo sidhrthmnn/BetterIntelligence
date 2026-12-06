@@ -38,7 +38,7 @@ private val light = lightColorScheme(
     onErrorContainer = Color(0xFF6B1026),
 )
 
-private val dark = darkColorScheme(
+private val amoled = darkColorScheme(
     primary = BrandIndigoLight,
     onPrimary = Color(0xFF180E38),
     primaryContainer = Color(0xFF251E3D),
@@ -48,19 +48,19 @@ private val dark = darkColorScheme(
     secondaryContainer = Color(0xFF272534),
     onSecondaryContainer = Color(0xFFE6E3F0),
     tertiary = BrandViolet,
-    background = SlateDarkBg,
+    background = AmoledBg,
     onBackground = SlateDarkTextPrimary,
-    surface = SlateDarkSurface,
+    surface = AmoledSurface,
     onSurface = SlateDarkTextPrimary,
     surfaceVariant = Color(0xFF22222C),
     onSurfaceVariant = SlateDarkTextMuted,
-    surfaceContainerLowest = Color(0xFF0A0A0E),
-    surfaceContainerLow = SlateDarkSurface,
-    surfaceContainer = SlateDarkCard,
-    surfaceContainerHigh = SlateDarkCardElevated,
-    surfaceContainerHighest = Color(0xFF2C2C38),
+    surfaceContainerLowest = AmoledBg,
+    surfaceContainerLow = AmoledSurface,
+    surfaceContainer = AmoledCard,
+    surfaceContainerHigh = AmoledCardElevated,
+    surfaceContainerHighest = Color(0xFF22222D),
     outline = SlateDarkBorderLight,
-    outlineVariant = SlateDarkBorder,
+    outlineVariant = AmoledBorder,
     error = Color(0xFFFF7B94),
     onError = Color(0xFF490817),
     errorContainer = Color(0xFF3B1521),
@@ -68,21 +68,8 @@ private val dark = darkColorScheme(
 )
 
 @Composable
-fun MyApplicationTheme(darkTheme: Boolean = true, amoled: Boolean = false, content: @Composable () -> Unit) {
-    val palette = when {
-        !darkTheme -> light
-        amoled -> dark.copy(
-            background = AmoledBg,
-            surface = AmoledSurface,
-            surfaceContainerLowest = AmoledBg,
-            surfaceContainerLow = AmoledSurface,
-            surfaceContainer = AmoledCard,
-            surfaceContainerHigh = AmoledCardElevated,
-            surfaceContainerHighest = Color(0xFF22222D),
-            outlineVariant = AmoledBorder,
-        )
-        else -> dark
-    }
+fun MyApplicationTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
+    val palette = if (darkTheme) amoled else light
     MaterialTheme(
         colorScheme = palette,
         typography = Typography,
