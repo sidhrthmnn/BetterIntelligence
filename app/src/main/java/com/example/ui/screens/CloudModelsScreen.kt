@@ -26,6 +26,8 @@ import com.example.cloud.ActiveModelSelection
 import com.example.cloud.CloudProviderId
 import com.example.cloud.CloudProviderState
 import com.example.ui.AiCoreViewModel
+import com.example.ui.components.CloudChatConsent
+import com.example.ui.components.CloudChatConsentDialog
 import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.ScreenCard
 import com.example.ui.components.SectionLabel
@@ -41,6 +43,7 @@ fun CloudModelsScreen(
     val busyProvider by viewModel.cloudBusyProvider.collectAsState()
     val activeLocal by viewModel.activeModel.collectAsState()
     val activeCloud = cloudSettings.activeCloudOrNull()
+    var consent by remember { mutableStateOf<CloudChatConsent?>(null) }
 
     val columnModifier = if (embedded) {
         Modifier.fillMaxWidth().testTag("cloud_models_section")
@@ -67,7 +70,7 @@ fun CloudModelsScreen(
                     )
                     Text(
                         if (activeCloud != null) {
-                            "${activeCloud.second} serves both Chat and Connected apps."
+                            "${activeCloud.second} serves Better Intelligence chat only. Connected apps stay on-device."
                         } else {
                             activeLocal?.name?.let { "Running $it offline on this phone." }
                                 ?: "Choose a cloud model below or select a local model."
@@ -99,7 +102,7 @@ fun CloudModelsScreen(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Automatic cloud web search", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Search-capable cloud models (OpenAI, Claude, Gemini, Grok, Perplexity, OpenRouter) search live sources automatically. Local models stay offline.",
+                        "When enabled, your configured cloud provider may send related text to its search partners. This does not affect local models.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -123,10 +126,20 @@ fun CloudModelsScreen(
                 onSave = { key, model, url -> viewModel.saveCloudConfig(provider, key, model, url) },
                 onTest = { key, model, url -> viewModel.testCloudProvider(provider, key, model, url) },
                 onFetchModels = { key, url -> viewModel.fetchCloudProviderModels(provider, key, url) },
-                onUse = { model -> viewModel.selectCloudModel(provider, model) },
+                onUse = { model, endpoint -> consent = CloudChatConsent(provider, model, endpoint) },
                 onDeleteKey = { viewModel.deleteCloudApiKey(provider) }
             )
         }
+    }
+    consent?.let { selection ->
+        CloudChatConsentDialog(
+            selection = selection,
+            onConfirm = {
+                viewModel.selectCloudModel(selection.provider, selection.model, selection.endpoint)
+                consent = null
+            },
+            onDismiss = { consent = null }
+        )
     }
 }
 
@@ -138,7 +151,7 @@ private fun CloudProviderCard(
     onSave: (String?, String, String) -> Unit,
     onTest: (String?, String, String) -> Unit,
     onFetchModels: (String?, String) -> Unit,
-    onUse: (String) -> Unit,
+    onUse: (String, String) -> Unit,
     onDeleteKey: () -> Unit
 ) {
     val provider = providerState.provider
@@ -346,11 +359,11 @@ private fun CloudProviderCard(
                                     onSave(entered, modelInput, urlInput)
                                     if (entered != null) apiKeyInput = ""
                                 }
-                                onUse(modelInput.trim())
+                                onUse(modelInput.trim(), urlInput.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl })
                             },
                             modifier = Modifier.testTag("cloud_use_${provider.name}")
                         ) {
-                            Text(if (isActive) "Active" else "Use model", fontWeight = FontWeight.SemiBold)
+                            Text(if (isActive) "Active" else "Use in chat", fontWeight = FontWeight.SemiBold)
                         }
 
                         if (providerState.hasApiKey) {

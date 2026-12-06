@@ -247,7 +247,7 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
             cloudSettings = cloudSettings,
             installedModels = allModels.filter { it.isInstalled },
             activeLocalModelId = activeModel?.id,
-            onSelectCloud = { provider, model -> chat.selectCloudModel(provider, model) },
+            onSelectCloud = { provider, model, endpoint -> chat.selectCloudModel(provider, model, endpoint) },
             onSelectLocalModel = { model -> chat.selectLocalModel(model) },
             onOpenCloudSettings = { navigate(AppTab.CLOUD_APIS) },
             onOpenModelLibrary = { navigate(AppTab.MODELS) },

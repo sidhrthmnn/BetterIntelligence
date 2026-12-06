@@ -204,7 +204,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                                                 style = MaterialTheme.typography.titleSmall
                                             )
                                             Text(
-                                                "${activeCloud.second} is answering Chat & Connected apps. Tap Use on a local model to switch back.",
+                                                "${activeCloud.second} is answering Better Intelligence chat only. Connected apps use local models. Tap Use on a local model to switch back.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )

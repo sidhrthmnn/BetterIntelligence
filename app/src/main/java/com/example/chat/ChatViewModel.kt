@@ -7,7 +7,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cloud.ActiveModelSelection
 import com.example.cloud.CloudApiException
+import com.example.cloud.CloudChatRequest
 import com.example.cloud.CloudImageInput
+import com.example.cloud.CloudProviderState
 import com.example.cloud.CloudProviderId
 import com.example.cloud.CloudSettingsState
 import com.example.data.AiCoreRepository
@@ -151,8 +153,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         notice("")
     }
 
-    fun selectCloudModel(provider: CloudProviderId, modelId: String? = null) {
-        runCatching { repository.cloudStore.selectCloud(provider, modelId) }
+    fun selectCloudModel(provider: CloudProviderId, modelId: String?, confirmedEndpoint: String) {
+        runCatching { repository.cloudStore.selectCloud(provider, modelId, confirmedEndpoint) }
             .onSuccess { notice("") }
             .onFailure { notice(it.message ?: "Configure ${provider.displayName} in Cloud API keys first.") }
     }
@@ -258,7 +260,11 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         } }.take(8192)
         if (generation?.isActive == true || switching || entry.readingAttachment) return
         draftSave?.cancel()
-        val activeSelectionMode = if (cloudSettings.value.isCloudActive()) ChatMode.CLOUD.name else ChatMode.LOCAL.name
+        // Freeze the confirmed identity when Send is tapped, not when the coroutine
+        // eventually reaches the network. Never silently route to another provider.
+        val cloudSelection = repository.cloudStore.state.value.activeCloudOrNull()
+        val webSearch = entry.webSearchOverride ?: repository.cloudStore.state.value.cloudWebSearchDefault
+        val activeSelectionMode = if (cloudSelection != null) ChatMode.CLOUD.name else ChatMode.LOCAL.name
         mutableActivity.value = ChatActivity("Preparing your request…")
         generation = viewModelScope.launch {
             var row: ChatMessageEntity? = null
@@ -275,7 +281,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 row = assistant.copy(id = repository.insertChatMessage(assistant))
                 val idOfResponse = row.id
                 mutableActivity.update { it?.copy(messageId = idOfResponse) }
-                val result = answer(question, history, entry)
+                val result = answer(question, history, entry, cloudSelection, webSearch)
                 val sourceJson = GroundingResult(sources = result.sources).json()
                 repository.updateChatMessage(
                     row.copy(
@@ -315,7 +321,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private suspend fun answer(
         question: String,
         history: List<ChatMessageEntity>,
-        entry: ChatComposerState
+        entry: ChatComposerState,
+        cloudSelection: Pair<CloudProviderState, String>?,
+        webSearch: Boolean
     ): ChatOutput {
         fun phase(value: String) { mutableActivity.update { it?.copy(phase = value) } }
         val draft = StringBuilder()
@@ -334,21 +342,15 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             .filter { it.role in setOf("user", "assistant") && it.messageState in setOf("COMPLETE", "STOPPED", "LENGTH_LIMIT") }
             .map { ChatTurn(it.role, it.content) }
 
-        val activeCloud = repository.activeCloudSelection()
-        if (activeCloud != null) {
-            val (providerState, modelId) = activeCloud
-            val webEnabled = providerState.provider.supportsNativeWebSearch &&
-                (entry.webSearchOverride ?: cloudSettings.value.cloudWebSearchDefault) &&
-                attached == null
-            val memory = if (attached == null && prefs.memoryEnabled.first()) {
-                repository.buildMemoryContextPrompt(question, 1200)
-            } else ""
+        if (cloudSelection != null) {
+            val (providerState, modelId) = cloudSelection
+            val webEnabled = providerState.provider.supportsNativeWebSearch && webSearch && attached == null
             val system = ChatAnswerPolicy.system(
                 question = question,
                 cloud = true,
                 webSearch = webEnabled,
                 contextSize = 16_384
-            ).let { base -> if (memory.isNotBlank()) "$base\n\n$memory" else base }
+            )
 
             val (userPrompt, images) = when (attached) {
                 is ChatAttachment.Image -> {
@@ -377,14 +379,29 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             }
 
             val defaults = prefs.generationPreferences.first()
-            val response = repository.generateCloudText(
-                prompt = userPrompt,
-                systemPrompt = system,
-                history = ChatAnswerPolicy.history(turns),
-                images = images,
-                enableWebSearch = webEnabled,
-                temperature = defaults.temperature,
-                maxTokens = defaults.maxTokens.coerceAtLeast(1024),
+            // Use the approved selection and capture its credential atomically. If
+            // it changed since Send, fail closed instead of choosing another endpoint.
+            val (current, currentModel, key) = repository.cloudStore.activeCloudConfig()
+                ?: throw CloudApiException("Cloud chat was turned off. Send the message again in local chat.")
+            if (current.provider != providerState.provider ||
+                current.effectiveBaseUrl != providerState.effectiveBaseUrl || currentModel != modelId
+            ) {
+                throw CloudApiException("Cloud model changed. Review the active model and send your message again.")
+            }
+            val response = repository.cloudClient.generateStream(
+                CloudChatRequest(
+                    provider = providerState.provider,
+                    modelId = modelId,
+                    baseUrl = providerState.effectiveBaseUrl,
+                    apiKey = key,
+                    systemPrompt = system,
+                    history = ChatAnswerPolicy.history(turns),
+                    userMessage = userPrompt,
+                    images = images,
+                    enableWebSearch = webEnabled,
+                    temperature = defaults.temperature,
+                    maxOutputTokens = defaults.maxTokens.coerceAtLeast(1024)
+                ),
                 onToken = { token -> delta(token) }
             )
             val cleaned = if (attached == null) ChatAnswerPolicy.finish(question, response.text) else response.text

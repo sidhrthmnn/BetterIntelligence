@@ -51,7 +51,7 @@ class CloudModelsTest {
             val secretKey = "sk-openai-secret-999888777"
             store.saveProviderConfig(CloudProviderId.OPENAI, secretKey, "gpt-4.1", "")
             store.saveProviderConfig(CloudProviderId.ANTHROPIC, "sk-ant-secret-111222", "claude-sonnet-4-20250514", "")
-            store.selectCloud(CloudProviderId.OPENAI, "gpt-4.1")
+            store.selectCloud(CloudProviderId.OPENAI, "gpt-4.1", CloudProviderId.OPENAI.defaultBaseUrl)
 
             val active = store.state.value.activeSelection as ActiveModelSelection.Cloud
             assertEquals(CloudProviderId.OPENAI, active.provider)
@@ -160,24 +160,55 @@ class CloudModelsTest {
     }
 
     @Test
-    fun localAiAccessReportsReadyWhenCloudModelIsActive() {
+    fun connectedAppStatusDoesNotAdvertiseCloudInference() {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         val store = CloudCredentialsStore.get(context)
         store.clearAll()
         try {
             val repo = AiCoreRepository(context, db, EngineManager(context), SettingsPreferencesRepository(context))
+            val access = LocalAiAccess(context, repo)
             store.saveProviderConfig(CloudProviderId.GEMINI, "AIzaSyValidKey12345", "gemini-2.5-flash", "")
-            store.selectCloud(CloudProviderId.GEMINI, "gemini-2.5-flash")
+            store.selectCloud(CloudProviderId.GEMINI, "gemini-2.5-flash", CloudProviderId.GEMINI.defaultBaseUrl)
+            assertNotNull(store.activeCloudConfig())
 
-            val status = LocalAiAccess(context, repo).status()
-            assertEquals("READY", status.getString("status"))
-            assertTrue(status.getBoolean("model_loaded"))
-            assertEquals("CLOUD", status.getString("intelligence_engine"))
-            assertEquals("Gemini · gemini-2.5-flash", status.getString("active_model"))
-            assertTrue(status.getBoolean("supports_vision"))
+            val after = access.status()
+            assertEquals("", after.getString("active_model"))
+            assertNotEquals("READY", after.getString("status"))
+            assertFalse(after.getBoolean("model_loaded"))
+            assertFalse(after.getBoolean("supports_vision"))
+            assertTrue(after.getBoolean("supports_model_preparation"))
+            assertNotEquals("CLOUD", after.getString("intelligence_engine"))
         } finally {
             store.clearAll()
             db.close()
+        }
+    }
+
+    @Test
+    fun endpointChangesRequireFreshCloudChatConfirmation() {
+        val store = CloudCredentialsStore.get(context)
+        val provider = CloudProviderId.OPENAI
+        store.clearAll()
+        try {
+            assertFalse(store.state.value.cloudWebSearchDefault)
+            store.saveProviderConfig(provider, "sk-test-secret", provider.defaultModel)
+            assertNull(store.activeCloudConfig())
+            assertTrue(runCatching {
+                store.selectCloud(provider, provider.defaultModel, "https://not-the-selected.example/v1")
+            }.isFailure)
+            assertNull(store.activeCloudConfig())
+            store.selectCloud(provider, provider.defaultModel, provider.defaultBaseUrl)
+            assertNotNull(store.activeCloudConfig())
+            val newEndpoint = "https://custom-api.example/v1"
+            store.saveProviderConfig(provider, null, provider.defaultModel, newEndpoint)
+            assertNull(store.activeCloudConfig())
+            assertTrue(runCatching {
+                store.selectCloud(provider, provider.defaultModel, provider.defaultBaseUrl)
+            }.isFailure)
+            store.selectCloud(provider, provider.defaultModel, newEndpoint)
+            assertEquals(newEndpoint, store.activeCloudConfig()?.first?.effectiveBaseUrl)
+        } finally {
+            store.clearAll()
         }
     }
 

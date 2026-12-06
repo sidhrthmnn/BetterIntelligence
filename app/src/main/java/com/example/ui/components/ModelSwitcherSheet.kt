@@ -12,7 +12,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -30,7 +30,7 @@ internal fun ModelSwitcherSheet(
     cloudSettings: CloudSettingsState,
     installedModels: List<ModelEntity>,
     activeLocalModelId: Long?,
-    onSelectCloud: (CloudProviderId, String) -> Unit,
+    onSelectCloud: (CloudProviderId, String, String) -> Unit,
     onSelectLocalModel: (ModelEntity) -> Unit,
     onOpenCloudSettings: () -> Unit,
     onOpenModelLibrary: () -> Unit,
@@ -38,6 +38,7 @@ internal fun ModelSwitcherSheet(
 ) {
     val activeCloud = cloudSettings.activeCloudOrNull()
     val configuredCloud = cloudSettings.configuredProviders()
+    var consent by remember { mutableStateOf<CloudChatConsent?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -53,7 +54,7 @@ internal fun ModelSwitcherSheet(
         ) {
             Text("Switch AI model", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Cloud frontier models include automatic native web search; local models run 100% offline.",
+                "Cloud models are optional for Better Intelligence chat. Connected apps always use local models.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -115,8 +116,9 @@ internal fun ModelSwitcherSheet(
                                 .fillMaxWidth()
                                 .testTag("switcher_cloud_${providerState.provider.name}")
                                 .clickable {
-                                    onSelectCloud(providerState.provider, providerState.selectedModel)
-                                    onDismiss()
+                                    consent = CloudChatConsent(
+                                        providerState.provider, providerState.selectedModel, providerState.effectiveBaseUrl
+                                    )
                                 }
                         ) {
                             Row(
@@ -242,5 +244,16 @@ internal fun ModelSwitcherSheet(
                 }
             }
         }
+    }
+    consent?.let { selection ->
+        CloudChatConsentDialog(
+            selection = selection,
+            onConfirm = {
+                onSelectCloud(selection.provider, selection.model, selection.endpoint)
+                consent = null
+                onDismiss()
+            },
+            onDismiss = { consent = null }
+        )
     }
 }

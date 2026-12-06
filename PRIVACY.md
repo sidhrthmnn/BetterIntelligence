@@ -1,17 +1,22 @@
-# Privacy & Data Handling
+# Better Intelligence privacy policy
 
-**Better Intelligence** keeps your AI workspace private and puts you in explicit control of whether inference stays strictly on-device or connects to a cloud API key you provide.
+Developer: HaveAnIdea. Contact: siddharthpazhoor@gmail.com. Android package: com.aistudio.betterintelligence.mobile.
+Public policy: https://haveanidea.co/better-intelligence/privacy/
 
-## On-Device AI & Connected Apps
-- When using local models (`BI One 1.0`, downloaded Hugging Face GGUF/LiteRT-LM models, or imported GGUF weights), inference runs completely on-device without internet access.
-- Third-party apps connecting via Better Intelligence IPC (`LocalAiCoreService` / `AiBrainContentProvider` / TypeRight) only access the permissions and memory scopes you explicitly grant in **Connected apps**.
+## Local models and connected apps
 
-## Cloud Frontier Models & Native Web Search
-- You may optionally add API keys for frontier cloud providers (OpenAI, Anthropic Claude, Google Gemini, xAI Grok, Perplexity, Mistral, DeepSeek, Groq, OpenRouter, or a custom OpenAI-compatible HTTPS endpoint).
-- API keys are encrypted on this device using Android Keystore AES-256-GCM hardware-backed keys inside `noBackupFilesDir`, excluded from Android cloud backups.
-- When you select a Cloud model as your active engine, prompts and conversation context for your request are sent directly over TLS to your chosen provider endpoint. Connected apps also use your selected engine (with cloud web search disabled for background text/JSON actions).
-- Search-capable cloud providers use their built-in native web search when enabled; Better Intelligence does not route traffic through external proxy scrapers or legacy web search engines.
+On-device AI uses downloaded or imported models and does not send inference requests to cloud providers. Connected-app requests, selected-text polishing, and any permitted memory used by connected apps are processed on-device, even if cloud chat is active. Connected apps use Android identity checks and your explicit grants, which you can revoke. Connected apps cannot read your Better Intelligence chat history or attachments. Their own privacy policies apply to what they do with results.
 
-## Storage & Telemetry
-- Downloaded model weights, checkpoints, and hardware benchmark calibration logs remain in your private app sandbox and are excluded from device backups.
-- There are no advertisements, third-party analytics SDKs, or behavioral profiling telemetry.
+Chats, drafts, local memory, settings, and grants are stored in private app storage. Delete chats from the conversation drawer and manage memory or revoke grants in Settings. Model files and credentials are excluded from Android backup. Android's backup settings apply to other eligible app data.
+
+## Optional cloud chat
+
+Better Intelligence defaults to local inference. Saving an API key does not enable cloud chat. When you review the destination and enable cloud chat, the selected provider or custom HTTPS endpoint receives your message, recent turns from the same conversation, any document excerpts or supported images you attach, and your API key for authentication. Saved memory notes are not automatically sent. Cloud chat remains active until you switch back to local. Changing the destination requires you to confirm it again.
+
+Native cloud web search is off by default. When you enable it for a supported provider, the provider may share related text with its search partners. Provider terms govern how these services use or retain data, and your provider may charge your API account. HaveAnIdea does not route cloud chat through its own proxy. Keys are encrypted using Android Keystore and kept in no-backup storage. Removing a key removes it from this app, not from the provider or prior requests.
+
+Testing an API connection sends a fixed test prompt, model ID, and API key to the selected destination, not your chat. Fetching available models sends an authenticated model-list request.
+
+## Downloads, links and support
+
+Model downloads and discovery connect to Hugging Face, model publishers, or their download hosts. These services receive the selected search or download request and ordinary connection information such as your IP address. Opening a link contacts the site you open. Choosing Report response opens a Google form; the app does not attach your chat. Google receives what you choose to submit. Contact the developer at the address above for privacy or deletion questions.

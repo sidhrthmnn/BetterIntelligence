@@ -97,8 +97,8 @@ android {
       "-DBI_ENABLE_OPENCL=${if (openclEnabled.get()) "ON" else "OFF"}"
     ) } }
     targetSdk = 36
-    versionCode = 50
-    versionName = "3.1.7"
+    versionCode = 51
+    versionName = "3.1.8"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["localAiExported"] = "true"

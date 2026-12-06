@@ -326,7 +326,7 @@ fun PrivacyScreen() {
             }
         }
         item {
-            TextButton(onClick = { runCatching { uri.openUri("https://haveanidea-privacy-policy.ai.studio") } }) {
+            TextButton(onClick = { runCatching { uri.openUri("https://haveanidea.co/better-intelligence/privacy/") } }) {
                 Text("Privacy policy")
             }
         }

@@ -3,12 +3,8 @@ package com.example.data
 import android.content.Context
 import android.net.Network
 import androidx.room.withTransaction
-import com.example.cloud.CloudChatRequest
-import com.example.cloud.CloudChatResponse
 import com.example.cloud.CloudCredentialsStore
-import com.example.cloud.CloudImageInput
 import com.example.cloud.CloudLlmClient
-import com.example.cloud.CloudProviderState
 import com.example.engine.ChecksumVerificationResult
 import com.example.engine.DownloadStateUpdate
 import com.example.engine.EngineManager
@@ -1525,44 +1521,6 @@ class AiCoreRepository(
 
         val id = performanceLogDao.insertLog(log)
         return log.copy(id = id)
-    }
-
-    internal fun isCloudActive(): Boolean = cloudStore.state.value.isCloudActive()
-
-    internal fun activeCloudSelection(): Pair<CloudProviderState, String>? =
-        cloudStore.state.value.activeCloudOrNull()
-
-    internal fun activeCloudDisplayName(): String? =
-        activeCloudSelection()?.let { "${it.first.provider.shortName} · ${it.second}" }
-
-    internal suspend fun generateCloudText(
-        prompt: String,
-        systemPrompt: String = "",
-        history: List<com.example.engine.ChatTurn> = emptyList(),
-        images: List<CloudImageInput> = emptyList(),
-        enableWebSearch: Boolean = false,
-        temperature: Float = 0.6f,
-        maxTokens: Int = 2048,
-        onToken: suspend (String) -> Unit = {}
-    ): CloudChatResponse {
-        val (providerState, modelId, apiKey) = cloudStore.activeCloudConfig()
-            ?: throw com.example.cloud.CloudApiException("No active cloud model is configured.")
-        return cloudClient.generateStream(
-            CloudChatRequest(
-                provider = providerState.provider,
-                modelId = modelId,
-                baseUrl = providerState.effectiveBaseUrl,
-                apiKey = apiKey,
-                systemPrompt = systemPrompt,
-                history = history,
-                userMessage = prompt,
-                images = images,
-                enableWebSearch = enableWebSearch && providerState.provider.supportsNativeWebSearch,
-                temperature = temperature,
-                maxOutputTokens = maxTokens
-            ),
-            onToken = onToken
-        )
     }
 
     companion object {

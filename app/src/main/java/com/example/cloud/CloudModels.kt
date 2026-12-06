@@ -171,7 +171,7 @@ data class CloudSettingsState(
     val activeSelection: ActiveModelSelection = ActiveModelSelection.Local,
     val providers: Map<CloudProviderId, CloudProviderState> =
         CloudProviderId.entries.associateWith { CloudProviderState(it) },
-    val cloudWebSearchDefault: Boolean = true
+    val cloudWebSearchDefault: Boolean = false
 ) {
     fun providerState(provider: CloudProviderId): CloudProviderState =
         providers[provider] ?: CloudProviderState(provider)

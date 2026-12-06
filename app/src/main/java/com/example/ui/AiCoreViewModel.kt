@@ -768,9 +768,9 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         _userMessage.value = "Switched to on-device local models."
     }
 
-    fun selectCloudModel(provider: CloudProviderId, modelId: String? = null) {
+    fun selectCloudModel(provider: CloudProviderId, modelId: String?, confirmedEndpoint: String) {
         runCatching {
-            repository.cloudStore.selectCloud(provider, modelId)
+            repository.cloudStore.selectCloud(provider, modelId, confirmedEndpoint)
             val chosen = modelId?.takeIf { it.isNotBlank() } ?: provider.defaultModel
             val msg = "Active model: ${provider.shortName} · $chosen"
             repository.cloudStore.setProviderStatus(provider, msg)

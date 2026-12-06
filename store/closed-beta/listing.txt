@@ -23,4 +23,4 @@ CPU inference and compatible GPU acceleration are selected using runtime checks.
 AI can make mistakes. Review generated text and cited sources before relying on them. Retrieval failures are labelled, and citations do not guarantee that a source is correct or current.
 
 Support: siddharthpazhoor@gmail.com
-Website and privacy policy: https://haveanidea-privacy-policy.ai.studio
+Website and privacy policy: https://haveanidea.co/better-intelligence/privacy/

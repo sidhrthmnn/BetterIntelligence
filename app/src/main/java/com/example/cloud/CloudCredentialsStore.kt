@@ -82,8 +82,18 @@ internal class CloudCredentialsStore private constructor(context: Context) {
                 cachedKeys[provider] = cleanKey
                 persistKeysLocked()
             }
-            prefs.edit()
-                .putString(prefModel(provider), cleanModel)
+            val previousEndpoint = readProviderStateLocked(provider).effectiveBaseUrl
+            val updatedEndpoint = normalizedUrl.ifBlank { provider.defaultBaseUrl }
+            val editor = prefs.edit()
+            if (previousEndpoint != updatedEndpoint &&
+                provider == CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null))
+            ) {
+                editor.putString(PREF_ACTIVE_MODE, MODE_LOCAL)
+                    .remove(PREF_ACTIVE_PROVIDER)
+                    .remove(PREF_ACTIVE_MODEL)
+                    .remove(PREF_CONFIRMED_ENDPOINT)
+            }
+            editor.putString(prefModel(provider), cleanModel)
                 .putString(prefUrl(provider), normalizedUrl)
                 .apply()
             _state.value = readStateLocked()
@@ -102,6 +112,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
                 editor.putString(PREF_ACTIVE_MODE, MODE_LOCAL)
                     .remove(PREF_ACTIVE_PROVIDER)
                     .remove(PREF_ACTIVE_MODEL)
+                    .remove(PREF_CONFIRMED_ENDPOINT)
             }
             editor.apply()
             _state.value = readStateLocked()
@@ -114,12 +125,13 @@ internal class CloudCredentialsStore private constructor(context: Context) {
                 .putString(PREF_ACTIVE_MODE, MODE_LOCAL)
                 .remove(PREF_ACTIVE_PROVIDER)
                 .remove(PREF_ACTIVE_MODEL)
+                .remove(PREF_CONFIRMED_ENDPOINT)
                 .apply()
             _state.value = readStateLocked()
         }
     }
 
-    fun selectCloud(provider: CloudProviderId, modelId: String? = null) {
+    fun selectCloud(provider: CloudProviderId, modelId: String?, confirmedEndpoint: String) {
         synchronized(lock) {
             ensureKeysLoadedLocked()
             val key = cachedKeys[provider]
@@ -129,8 +141,14 @@ internal class CloudCredentialsStore private constructor(context: Context) {
                 ?: currentState.selectedModel.ifBlank { provider.defaultModel }
             check(chosenModel.isNotBlank()) { "Choose or enter a model ID for ${provider.displayName}." }
             check(currentState.effectiveBaseUrl.isNotBlank()) { "Configure a public HTTPS endpoint for ${provider.displayName} first." }
+            // A changed endpoint or restored legacy selection must not receive chat data
+            // until the user explicitly confirms the new destination.
+            check(currentState.effectiveBaseUrl == confirmedEndpoint) {
+                "The cloud endpoint changed. Review and confirm it again."
+            }
             prefs.edit()
                 .putString(PREF_ACTIVE_MODE, MODE_CLOUD)
+                .putString(PREF_CONFIRMED_ENDPOINT, confirmedEndpoint)
                 .putString(PREF_ACTIVE_PROVIDER, provider.name)
                 .putString(PREF_ACTIVE_MODEL, chosenModel)
                 .putString(prefModel(provider), chosenModel)
@@ -246,7 +264,8 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         val activeSelection = if (mode == MODE_CLOUD && provider != null) {
             val pState = providers[provider]
             val resolvedModel = activeModel.ifBlank { pState?.selectedModel.orEmpty() }
-            if (pState != null && pState.hasApiKey && resolvedModel.isNotBlank() && pState.effectiveBaseUrl.isNotBlank()) {
+            if (pState != null && pState.hasApiKey && resolvedModel.isNotBlank() && pState.effectiveBaseUrl.isNotBlank() &&
+                pState.effectiveBaseUrl == prefs.getString(PREF_CONFIRMED_ENDPOINT, null)) {
                 ActiveModelSelection.Cloud(provider, resolvedModel)
             } else {
                 ActiveModelSelection.Local
@@ -257,7 +276,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         return CloudSettingsState(
             activeSelection = activeSelection,
             providers = providers,
-            cloudWebSearchDefault = prefs.getBoolean(PREF_WEB_SEARCH_DEFAULT, true)
+            cloudWebSearchDefault = prefs.getBoolean(PREF_WEB_SEARCH_DEFAULT, false)
         )
     }
 
@@ -324,7 +343,8 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         private const val PREF_ACTIVE_MODE = "active_mode"
         private const val PREF_ACTIVE_PROVIDER = "active_provider"
         private const val PREF_ACTIVE_MODEL = "active_model"
-        private const val PREF_WEB_SEARCH_DEFAULT = "cloud_web_search_default"
+        private const val PREF_WEB_SEARCH_DEFAULT = "cloud_web_search_opt_in_v2"
+        private const val PREF_CONFIRMED_ENDPOINT = "confirmed_chat_endpoint_v2"
 
         @Volatile
         private var instance: CloudCredentialsStore? = null
