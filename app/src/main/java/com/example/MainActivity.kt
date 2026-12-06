@@ -13,7 +13,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -120,10 +119,8 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                                     Icon(Icons.Default.EditNote, "New chat", tint = colors.text)
                                 }
                             }
-                            IconButton(onClick = { navigate(AppTab.SETTINGS) }) {
-                                Icon(Icons.Default.Settings, "Settings", tint = colors.text)
-                            }
                         },
+                        modifier = Modifier.testTag("chat_top_bar"),
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
                     )
                 } else {

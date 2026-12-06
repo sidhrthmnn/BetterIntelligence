@@ -24,10 +24,17 @@ class ModelHubDeviceTest {
         assertEquals(AppTab.CHAT, vm.currentTab.value)
         compose.onNodeWithTag("chat_screen").assertIsDisplayed()
         compose.onNodeWithTag("chat_input").assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("Settings") and hasAnyAncestor(hasTestTag("chat_top_bar")))
+            .assertCountEquals(0)
         for ((nav, page) in listOf("CONNECT" to "connect_list", "SETTINGS" to "settings_list", "MODELS" to "models_list")) {
             compose.onNodeWithTag("nav_open").performClick()
             compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("nav_$nav").assertIsDisplayed() }.isSuccess }
-            compose.onNodeWithTag("nav_$nav").performClick()
+            val label = when (nav) {
+                "CONNECT" -> "Connected apps"
+                "MODELS" -> "Models"
+                else -> "Settings"
+            }
+            compose.onNode(hasTestTag("nav_$nav") and hasContentDescription(label)).performClick()
             compose.onNodeWithTag(page).assertIsDisplayed()
         }
         assertEquals(before, repo.conversations.first().size)
