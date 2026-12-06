@@ -31,6 +31,8 @@ import com.example.ui.components.CloudChatConsentDialog
 import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.ScreenCard
 import com.example.ui.components.SectionLabel
+import com.example.ui.components.SettingsRowDivider
+import com.example.ui.components.SettingsSwitchRow
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
 
@@ -51,7 +53,7 @@ fun CloudModelsScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp)
             .testTag("cloud_models_screen")
     }
 
@@ -92,26 +94,14 @@ fun CloudModelsScreen(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsRowDivider(insetIcon = false)
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Automatic cloud web search", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "When enabled, your configured cloud provider may send related text to its search partners. This does not affect local models.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = cloudSettings.cloudWebSearchDefault,
-                    onCheckedChange = viewModel::setCloudWebSearchDefault
-                )
-            }
+            SettingsSwitchRow(
+                title = "Automatic cloud web search",
+                subtitle = "When enabled, your configured cloud provider may send related text to its search partners. This does not affect local models.",
+                checked = cloudSettings.cloudWebSearchDefault,
+                onCheckedChange = viewModel::setCloudWebSearchDefault,
+            )
         }
 
         SectionLabel("Frontier API providers")

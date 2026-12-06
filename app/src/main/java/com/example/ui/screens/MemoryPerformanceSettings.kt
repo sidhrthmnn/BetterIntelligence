@@ -11,11 +11,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +34,9 @@ import com.example.ui.AiCoreViewModel
 import com.example.ui.components.ChoicePillGroup
 import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.ScreenCard
+import com.example.ui.components.SectionLabel
+import com.example.ui.components.SettingsRowDivider
+import com.example.ui.components.SettingsSwitchRow
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
 import com.example.ui.components.UsageMeter
@@ -62,6 +63,7 @@ internal fun MemoryPerformanceSettings(viewModel: AiCoreViewModel) {
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SectionLabel("Active runtime") }
         item {
             val active = telemetry.isModelLoaded || telemetry.isRunning
             val hw = profile
@@ -146,25 +148,18 @@ internal fun MemoryPerformanceSettings(viewModel: AiCoreViewModel) {
             }
         }
 
+        item { SectionLabel("Optimization") }
         item {
             ScreenCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Memory Boost", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Adjusts context and inference buffers to fit available RAM.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = options.boost,
-                        onCheckedChange = { viewModel.saveMemoryOptions(options.copy(boost = it)) },
-                        modifier = Modifier.testTag("memory_boost")
-                    )
-                }
+                SettingsSwitchRow(
+                    title = "Memory Boost",
+                    subtitle = "Adjusts context and inference buffers to fit available RAM.",
+                    checked = options.boost,
+                    onCheckedChange = { viewModel.saveMemoryOptions(options.copy(boost = it)) },
+                    switchModifier = Modifier.testTag("memory_boost"),
+                )
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                SettingsRowDivider(insetIcon = false)
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -187,7 +182,7 @@ internal fun MemoryPerformanceSettings(viewModel: AiCoreViewModel) {
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                SettingsRowDivider(insetIcon = false)
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Unload idle model", style = MaterialTheme.typography.labelLarge)
@@ -202,6 +197,7 @@ internal fun MemoryPerformanceSettings(viewModel: AiCoreViewModel) {
             }
         }
 
+        item { SectionLabel("Storage & diagnostics") }
         item {
             val cacheUsed = diagnostics?.cacheUsedMb ?: 0L
             val cacheLimit = (diagnostics?.cacheLimitMb ?: 1L).coerceAtLeast(1L)

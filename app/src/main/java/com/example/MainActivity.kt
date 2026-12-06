@@ -6,25 +6,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,8 +31,6 @@ import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
 import com.example.ui.components.ModelSwitcherSheet
 import com.example.ui.screens.*
-import com.example.ui.theme.BrandAmber
-import com.example.ui.theme.BrandEmerald
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.chatColors
 import kotlinx.coroutines.launch
@@ -108,53 +98,15 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
             topBar = {
                 if (destination == AppTab.CHAT) {
                     val colors = chatColors()
-                    val activeCloud = cloudSettings.activeCloudOrNull()
-                    val modelLabel = activeCloud?.let { "${it.first.provider.shortName} · ${it.second}" }
-                        ?: activeModel?.name?.substringBefore(" · ")?.trim().orEmpty().ifBlank { "Select model" }
-                    val dotColor = when {
-                        activeCloud != null -> colors.accent
-                        loadingCount > 0 || telemetry.isRunning -> colors.accent
-                        telemetry.isModelLoaded -> BrandEmerald
-                        activeModel == null -> BrandAmber
-                        else -> colors.secondary
-                    }
                     CenterAlignedTopAppBar(
                         title = {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (activeCloud != null) colors.accent.copy(alpha = 0.45f)
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                modifier = Modifier
-                                    .widthIn(max = 240.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .testTag("chat_model_pill")
-                                    .clickable { showModelSwitcher = true },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (activeCloud != null) {
-                                        Icon(Icons.Default.Cloud, null, Modifier.size(13.dp), tint = colors.accent)
-                                    } else {
-                                        Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
-                                    }
-                                    Text(
-                                        text = modelLabel,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                                        color = colors.text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    Icon(Icons.Default.ExpandMore, null, Modifier.size(15.dp), tint = colors.secondary)
-                                }
-                            }
+                            Text(
+                                text = "Better Intelligence",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         },
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("nav_open")) {
@@ -222,6 +174,8 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                 when (destination) {
                     AppTab.CHAT -> ChatScreen(
                         chat = chat,
+                        isModelLoaded = telemetry.isModelLoaded,
+                        isModelBusy = loadingCount > 0 || telemetry.isRunning,
                         onOpenModels = { navigate(AppTab.MODELS) },
                         onOpenCloud = { navigate(AppTab.CLOUD_APIS) },
                         onOpenSwitcher = { showModelSwitcher = true }

@@ -47,12 +47,16 @@ import androidx.compose.ui.unit.dp
 import com.example.chat.*
 import com.example.data.ChatMessageEntity
 import com.example.ui.components.AnswerCard
+import com.example.ui.theme.BrandAmber
+import com.example.ui.theme.BrandEmerald
 import com.example.ui.theme.chatColors
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun ChatScreen(
     chat: ChatViewModel,
+    isModelLoaded: Boolean = false,
+    isModelBusy: Boolean = false,
     onOpenModels: () -> Unit,
     onOpenCloud: () -> Unit,
     onOpenSwitcher: () -> Unit = onOpenModels
@@ -101,40 +105,6 @@ internal fun ChatScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = colors.control,
-                            border = BorderStroke(1.dp, colors.accent.copy(alpha = 0.3f)),
-                            modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onOpenSwitcher)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (activeCloud != null) Icons.Default.Cloud else Icons.Default.Memory,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = colors.accent
-                                )
-                                Text(
-                                    text = activeCloud?.let {
-                                        if (it.first.provider.supportsNativeWebSearch && cloudWebSearch) {
-                                            "${it.first.provider.shortName} · Web search ready"
-                                        } else {
-                                            "${it.first.provider.shortName} · ${it.second}"
-                                        }
-                                    } ?: activeLocal?.name?.substringBefore(" · ")?.let { "$it · On-device" }
-                                    ?: "No active model selected",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(16.dp))
                         Text(
                             text = "How can I help?",
                             style = MaterialTheme.typography.headlineMedium,
@@ -152,7 +122,7 @@ internal fun ChatScreen(
                             color = colors.secondary,
                             textAlign = TextAlign.Center,
                         )
-                        if (!installed) {
+                        if (!installed && activeCloud == null) {
                             Spacer(Modifier.height(18.dp))
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
@@ -243,13 +213,15 @@ internal fun ChatScreen(
             }
             if (messages.isEmpty() && !keyboardOpen && live == null && state.attachment == null && state.editing == null) {
                 ChatShortcuts(
-                    canGenerate = installed,
+                    canGenerate = installed || activeCloud != null,
                     isCloud = activeCloud != null,
                     onBrainstorm = { chat.updateDraft("Brainstorm clear approaches for ") },
                     onWrite = { chat.updateDraft("Help me write ") },
                     onSummarise = { chat.updateDraft("Summarise this document."); picker.launch(documents.toTypedArray()) },
                 )
             }
+            val activeModelLabel = activeCloud?.let { "${it.first.provider.shortName} · ${it.second}" }
+                ?: activeLocal?.name?.substringBefore(" · ")?.trim().orEmpty().ifBlank { "Select model" }
             ChatInput(
                 state = state,
                 busy = live != null,
@@ -258,6 +230,10 @@ internal fun ChatScreen(
                 cloudSupportsWebSearch = activeCloud?.first?.provider?.supportsNativeWebSearch == true,
                 cloudWebSearch = cloudWebSearch,
                 cloudProviderName = activeCloud?.first?.provider?.shortName,
+                activeModelLabel = activeModelLabel,
+                hasLocalModel = activeLocal != null,
+                isModelLoaded = isModelLoaded,
+                isModelBusy = isModelBusy,
                 chat = chat,
                 onOpenSwitcher = onOpenSwitcher,
                 attachDocument = { picker.launch(documents.toTypedArray()) },
@@ -386,6 +362,10 @@ private fun ChatInput(
     cloudSupportsWebSearch: Boolean,
     cloudWebSearch: Boolean,
     cloudProviderName: String?,
+    activeModelLabel: String,
+    hasLocalModel: Boolean,
+    isModelLoaded: Boolean,
+    isModelBusy: Boolean,
     chat: ChatViewModel,
     onOpenSwitcher: () -> Unit,
     attachDocument: () -> Unit,
@@ -468,77 +448,97 @@ private fun ChatInput(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box {
-                    IconButton(
-                        onClick = { attachMenu = true },
-                        enabled = !busy && !state.readingAttachment,
-                        modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.plus).testTag("chat_attach_btn"),
-                    ) {
-                        Icon(Icons.Default.Add, "Attach document or photo", Modifier.size(20.dp), tint = colors.text)
-                    }
-                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                        if (vision) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box {
+                        IconButton(
+                            onClick = { attachMenu = true },
+                            enabled = !busy && !state.readingAttachment,
+                            modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.plus).testTag("chat_attach_btn"),
+                        ) {
+                            Icon(Icons.Default.Add, "Attach document or photo", Modifier.size(20.dp), tint = colors.text)
+                        }
+                        DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                            if (vision) {
+                                DropdownMenuItem(
+                                    text = { Text("Attach image") },
+                                    leadingIcon = { Icon(Icons.Default.Image, null) },
+                                    onClick = { attachMenu = false; attachImage() }
+                                )
+                            }
                             DropdownMenuItem(
-                                text = { Text("Attach image") },
-                                leadingIcon = { Icon(Icons.Default.Image, null) },
-                                onClick = { attachMenu = false; attachImage() }
+                                text = { Text("Attach document") },
+                                leadingIcon = { Icon(Icons.Default.Description, null) },
+                                onClick = { attachMenu = false; attachDocument() }
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Attach document") },
-                            leadingIcon = { Icon(Icons.Default.Description, null) },
-                            onClick = { attachMenu = false; attachDocument() }
-                        )
                     }
-                }
 
-                val pillHighlight = isCloud && cloudSupportsWebSearch && cloudWebSearch && state.attachment == null
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (pillHighlight) colors.questionStart else colors.plus,
-                    border = BorderStroke(1.dp, if (pillHighlight) colors.accent.copy(alpha = 0.35f) else colors.outline),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .testTag("chat_mode_chip")
-                        .clickable(enabled = !busy) {
-                            if (isCloud && cloudSupportsWebSearch && state.attachment == null) {
-                                chat.toggleChatWebSearch()
-                            } else {
-                                onOpenSwitcher()
-                            }
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    val dotColor = when {
+                        isCloud -> colors.accent
+                        isModelBusy -> colors.accent
+                        isModelLoaded -> BrandEmerald
+                        !hasLocalModel -> BrandAmber
+                        else -> colors.secondary
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = colors.plus,
+                        border = BorderStroke(1.dp, if (isCloud) colors.accent.copy(alpha = 0.4f) else colors.outline),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .widthIn(max = 210.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .testTag("chat_model_pill")
+                            .clickable(enabled = !busy, onClick = onOpenSwitcher),
                     ) {
-                        Icon(
-                            imageVector = when {
-                                pillHighlight -> Icons.Default.Public
-                                isCloud -> Icons.Default.Cloud
-                                else -> Icons.Default.Memory
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = if (pillHighlight) colors.accent else colors.secondary,
-                        )
-                        Text(
-                            text = when {
-                                state.attachment != null && isCloud -> "Attachment"
-                                state.attachment != null -> "On-device"
-                                isCloud && cloudSupportsWebSearch && cloudWebSearch -> "Web search"
-                                isCloud -> "LLM only"
-                                else -> "On-device · Offline"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (pillHighlight) colors.text else colors.secondary,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (isCloud) {
+                                Icon(Icons.Default.Cloud, null, Modifier.size(13.dp), tint = colors.accent)
+                            } else {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                            }
+                            Text(
+                                text = activeModelLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                                color = colors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Icon(Icons.Default.ExpandMore, null, Modifier.size(15.dp), tint = colors.secondary)
+                        }
+                    }
+
+                    if (isCloud && cloudSupportsWebSearch && state.attachment == null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (cloudWebSearch) colors.questionStart else colors.plus,
+                            border = BorderStroke(1.dp, if (cloudWebSearch) colors.accent.copy(alpha = 0.45f) else colors.outline),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .testTag("chat_mode_chip")
+                                .clickable(enabled = !busy, onClick = chat::toggleChatWebSearch),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = if (cloudWebSearch) "Web search enabled" else "Enable web search",
+                                    modifier = Modifier.size(17.dp),
+                                    tint = if (cloudWebSearch) colors.accent else colors.secondary,
+                                )
+                            }
+                        }
                     }
                 }
-
-                Spacer(Modifier.weight(1f))
 
                 if (voice.available) {
                     IconButton(onClick = voice.toggle, enabled = !busy, modifier = Modifier.size(38.dp)) {
@@ -557,8 +557,8 @@ private fun ChatInput(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(
-                            if (enabled) Brush.verticalGradient(listOf(colors.sendStart, colors.sendEnd))
-                            else Brush.verticalGradient(listOf(colors.plus, colors.plus))
+                            if (enabled) Brush.linearGradient(listOf(colors.sendStart, colors.sendEnd))
+                            else Brush.linearGradient(listOf(colors.plus, colors.plus))
                         )
                         .testTag("chat_send"),
                 ) {

@@ -12,17 +12,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.chat.ChatViewModel
 import com.example.data.MemorySnippetEntity
-import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.ScreenCard
+import com.example.ui.components.SectionLabel
+import com.example.ui.components.SettingsRowDivider
+import com.example.ui.components.SettingsSwitchRow
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun MemorySettings(chat: ChatViewModel) {
@@ -39,32 +37,53 @@ internal fun MemorySettings(chat: ChatViewModel) {
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SectionLabel("Personalisation") }
         item {
             ScreenCard {
-                SettingsSwitch("Personalise chats", "Use relevant saved notes as local context.", enabled, chat::setMemoryEnabled)
+                SettingsSwitchRow(
+                    title = "Personalise chats",
+                    subtitle = "Use relevant saved notes as local context.",
+                    checked = enabled,
+                    onCheckedChange = chat::setMemoryEnabled,
+                )
+                SettingsRowDivider(insetIcon = false)
                 FilledTonalButton(
                     onClick = { editing = null; open = true },
                     shape = RoundedCornerShape(12.dp)
                 ) { Text("Add private memory") }
             }
         }
-        items(entries, key = { it.id }) { entry ->
-            ScreenCard {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            StatusPill(
-                                text = if (entry.sourceApp == "Private chat") "Private" else entry.category,
-                                tone = StatusTone.NEUTRAL
-                            )
-                            StatusPill(
-                                text = if (entry.isActive) "Enabled" else "Paused",
-                                tone = if (entry.isActive) StatusTone.SUCCESS else StatusTone.WARNING
-                            )
+        item { SectionLabel("Saved memories") }
+        if (entries.isEmpty()) {
+            item {
+                ScreenCard {
+                    Text("No saved memories yet", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Add private notes you want Better Intelligence to remember across local chats.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            items(entries, key = { it.id }) { entry ->
+                ScreenCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StatusPill(
+                                    text = if (entry.sourceApp == "Private chat") "Private" else entry.category,
+                                    tone = StatusTone.NEUTRAL
+                                )
+                                StatusPill(
+                                    text = if (entry.isActive) "Enabled" else "Paused",
+                                    tone = if (entry.isActive) StatusTone.SUCCESS else StatusTone.WARNING
+                                )
+                            }
                         }
+                        TextButton(onClick = { editing = entry; open = true }) { Text("Manage") }
                     }
-                    TextButton(onClick = { editing = entry; open = true }) { Text("Manage") }
                 }
             }
         }
@@ -87,16 +106,15 @@ internal fun MemorySettings(chat: ChatViewModel) {
                         }
                     }
                     if (item != null && clients.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        SettingsRowDivider(insetIcon = false)
                         Text("Share this memory", style = MaterialTheme.typography.titleSmall)
                         clients.forEach { client ->
-                            SettingsSwitch(
-                                client.appName,
-                                "Can read this memory",
-                                grants.any { it.packageName == client.packageName && it.memoryId == item.id }
-                            ) {
-                                chat.shareMemory(client.packageName, item.id, it)
-                            }
+                            SettingsSwitchRow(
+                                title = client.appName,
+                                subtitle = "Can read this memory",
+                                checked = grants.any { it.packageName == client.packageName && it.memoryId == item.id },
+                                onCheckedChange = { chat.shareMemory(client.packageName, item.id, it) },
+                            )
                         }
                     }
                 }
@@ -127,9 +145,10 @@ internal fun TransferSettings(chat: ChatViewModel) {
     var document by remember { mutableStateOf("") }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { chat.importHistory(it) } }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        SectionLabel("Transfer")
         ScreenCard {
             Text("Import Neuron conversations", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -172,16 +191,5 @@ internal fun TransferSettings(chat: ChatViewModel) {
             },
             dismissButton = { TextButton(onClick = { paste = false; document = "" }) { Text("Cancel") } }
         )
-    }
-}
-
-@Composable
-private fun SettingsSwitch(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked, onChange)
     }
 }

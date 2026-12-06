@@ -64,7 +64,7 @@ enum class AppTab(val title: String) {
     PRIVACY("Privacy & data"),
     ADVANCED("Advanced & about"),
     CLOUD_APIS("Cloud API keys"),
-    MEMORY("Memory"),
+    MEMORY("Personalisation"),
     MEMORY_PERFORMANCE("Memory & performance"),
     TRANSFER("Import conversations")
 }

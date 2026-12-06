@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,53 +14,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
 import com.example.ui.components.*
-
-@Composable
-private fun SettingsRow(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("setting_$title")
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(
-            modifier = Modifier.size(36.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                subtitle,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+import com.example.ui.theme.AmoledBg
+import com.example.ui.theme.AmoledCard
+import com.example.ui.theme.BrandIndigo
+import com.example.ui.theme.BrandIndigoLight
+import com.example.ui.theme.SlateDarkBg
+import com.example.ui.theme.SlateDarkCard
+import com.example.ui.theme.SlateLightBg
+import com.example.ui.theme.SlateLightSurface
 
 @Composable
 fun SettingsScreen(viewModel: AiCoreViewModel) {
@@ -74,66 +49,120 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
         else -> "OpenAI, Claude, Gemini, Grok & more"
     }
     var assignments by remember { mutableStateOf(false) }
+    var downloadsExpanded by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize().testTag("settings_list"),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { SectionLabel("Workspace") }
+        item { SectionLabel("General") }
         item {
             InsetGroup {
-                SettingsRow(
-                    "Appearance",
-                    when (appearance) { "LIGHT" -> "Light"; "AMOLED" -> "AMOLED"; else -> "Dark" },
-                    Icons.Default.Palette
-                ) { viewModel.selectTab(AppTab.APPEARANCE) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow("Models and intelligence", "Automatic and task-specific model choices", Icons.Default.Memory) {
-                    assignments = true
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow("Cloud API keys", cloudSubtitle, Icons.Default.Cloud) {
-                    viewModel.selectTab(AppTab.CLOUD_APIS)
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow("Memory", "Personalisation and saved notes", Icons.Default.Bookmark) {
-                    viewModel.selectTab(AppTab.MEMORY)
-                }
+                SettingsNavigationRow(
+                    title = "Appearance",
+                    subtitle = when (appearance) {
+                        "LIGHT" -> "Light"
+                        "AMOLED" -> "AMOLED"
+                        else -> "Dark"
+                    },
+                    icon = Icons.Default.Palette,
+                    modifier = Modifier.testTag("setting_Appearance"),
+                    onClick = { viewModel.selectTab(AppTab.APPEARANCE) },
+                )
+                SettingsRowDivider()
+                SettingsNavigationRow(
+                    title = "Models & intelligence",
+                    subtitle = "Automatic and task-specific model choices",
+                    icon = Icons.Default.Memory,
+                    modifier = Modifier.testTag("setting_Models and intelligence"),
+                    onClick = { assignments = true },
+                )
+                SettingsRowDivider()
+                SettingsNavigationRow(
+                    title = "Cloud API keys",
+                    subtitle = cloudSubtitle,
+                    icon = Icons.Default.Cloud,
+                    modifier = Modifier.testTag("setting_Cloud API keys"),
+                    onClick = { viewModel.selectTab(AppTab.CLOUD_APIS) },
+                )
+                SettingsRowDivider()
+                SettingsNavigationRow(
+                    title = "Personalisation",
+                    subtitle = "Saved notes and context preferences",
+                    icon = Icons.Default.Bookmark,
+                    modifier = Modifier.testTag("setting_Personalisation"),
+                    onClick = { viewModel.selectTab(AppTab.MEMORY) },
+                )
             }
         }
 
         item { SectionLabel("Performance & storage") }
         item {
             InsetGroup {
-                SettingsRow(
-                    "Memory & performance",
-                    "Memory Boost, model retention and runtime cache",
-                    Icons.Default.Speed
-                ) { viewModel.selectTab(AppTab.MEMORY_PERFORMANCE) }
-            }
-        }
-        item {
-            DetailDisclosure("Downloads", "Wi-Fi, background downloads and notifications", Modifier.testTag("setting_Models_Downloads")) {
-                ModelsDownloadsPreferences(viewModel)
+                SettingsNavigationRow(
+                    title = "Memory & performance",
+                    subtitle = "Memory Boost, retention and runtime cache",
+                    icon = Icons.Default.Speed,
+                    modifier = Modifier.testTag("setting_Memory & performance"),
+                    onClick = { viewModel.selectTab(AppTab.MEMORY_PERFORMANCE) },
+                )
+                SettingsRowDivider()
+                SettingsNavigationRow(
+                    title = "Downloads",
+                    subtitle = "Wi-Fi, background downloads and notifications",
+                    icon = Icons.Default.Download,
+                    modifier = Modifier.testTag("setting_Models_Downloads"),
+                    trailingIcon = if (downloadsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    onClick = { downloadsExpanded = !downloadsExpanded },
+                )
+                AnimatedVisibility(visible = downloadsExpanded) {
+                    Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+                        SettingsRowDivider(insetIcon = false)
+                        Spacer(Modifier.height(10.dp))
+                        ModelsDownloadsPreferences(viewModel)
+                    }
+                }
             }
         }
 
         item { SectionLabel("Privacy & system") }
         item {
             InsetGroup {
-                SettingsRow("Privacy & data", "Your data, storage and permissions", Icons.Default.Lock) {
-                    viewModel.selectTab(AppTab.PRIVACY)
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow("Import conversations", "Bring across a Neuron chat", Icons.Default.FileOpen) {
-                    viewModel.selectTab(AppTab.TRANSFER)
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow("Advanced & about", "Processing, performance and app details", Icons.Default.Tune) {
-                    viewModel.selectTab(AppTab.ADVANCED)
-                }
+                SettingsNavigationRow(
+                    title = "Privacy & data",
+                    subtitle = "Your data, storage and permissions",
+                    icon = Icons.Default.Lock,
+                    modifier = Modifier.testTag("setting_Privacy & data"),
+                    onClick = { viewModel.selectTab(AppTab.PRIVACY) },
+                )
+                SettingsRowDivider()
+                SettingsNavigationRow(
+                    title = "Import conversations",
+                    subtitle = "Bring across a Neuron chat",
+                    icon = Icons.Default.FileOpen,
+                    modifier = Modifier.testTag("setting_Import conversations"),
+                    onClick = { viewModel.selectTab(AppTab.TRANSFER) },
+                )
+                SettingsRowDivider()
+                SettingsNavigationRow(
+                    title = "Advanced & about",
+                    subtitle = "Processing, benchmarks and app details",
+                    icon = Icons.Default.Tune,
+                    modifier = Modifier.testTag("setting_Advanced & about"),
+                    onClick = { viewModel.selectTab(AppTab.ADVANCED) },
+                )
             }
+        }
+
+        item {
+            Text(
+                text = "Better Intelligence ${BuildConfig.VERSION_NAME}",
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     if (assignments) MyAiSetup(viewModel, models, null) { assignments = false }
@@ -147,62 +176,50 @@ fun ModelsDownloadsPreferences(viewModel: AiCoreViewModel) {
     var notifications by remember { mutableStateOf(viewModel.downloadNotificationsEnabled) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Keep downloading in the background", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = bgEnabled,
-                onCheckedChange = {
-                    bgEnabled = it
-                    viewModel.setBackgroundDownloadsEnabled(it)
-                },
-                modifier = Modifier.testTag("pref_background_downloads")
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Download over Wi-Fi only", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = wifiOnly,
-                onCheckedChange = {
-                    wifiOnly = it
-                    viewModel.setDownloadsWifiOnly(it)
-                },
-                modifier = Modifier.testTag("pref_wifi_only")
-            )
-        }
-        if (!bgEnabled) {
-            Text(
-                "Keep Better Intelligence open to continue downloads.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Text(
-            "Turn off to download using mobile data or Wi-Fi.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        SettingsSwitchRow(
+            title = "Keep downloading in the background",
+            subtitle = if (!bgEnabled) "Keep Better Intelligence open to continue downloads."
+            else "Continue active model downloads in the background.",
+            checked = bgEnabled,
+            onCheckedChange = {
+                bgEnabled = it
+                viewModel.setBackgroundDownloadsEnabled(it)
+            },
+            switchModifier = Modifier.testTag("pref_background_downloads"),
         )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Automatic download resumption", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = autoResume,
-                onCheckedChange = {
-                    autoResume = it
-                    viewModel.setAutoResumeDownloads(it)
-                },
-                modifier = Modifier.testTag("pref_auto_resume")
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Download notifications", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = notifications,
-                onCheckedChange = {
-                    notifications = it
-                    viewModel.setDownloadNotificationsEnabled(it)
-                },
-                modifier = Modifier.testTag("pref_download_notifications")
-            )
-        }
+        SettingsRowDivider(insetIcon = false)
+        SettingsSwitchRow(
+            title = "Download over Wi-Fi only",
+            subtitle = "Turn off to download using mobile data or Wi-Fi.",
+            checked = wifiOnly,
+            onCheckedChange = {
+                wifiOnly = it
+                viewModel.setDownloadsWifiOnly(it)
+            },
+            switchModifier = Modifier.testTag("pref_wifi_only"),
+        )
+        SettingsRowDivider(insetIcon = false)
+        SettingsSwitchRow(
+            title = "Automatic download resumption",
+            subtitle = "Resume paused downloads when network returns.",
+            checked = autoResume,
+            onCheckedChange = {
+                autoResume = it
+                viewModel.setAutoResumeDownloads(it)
+            },
+            switchModifier = Modifier.testTag("pref_auto_resume"),
+        )
+        SettingsRowDivider(insetIcon = false)
+        SettingsSwitchRow(
+            title = "Download notifications",
+            subtitle = "Show progress and completion alerts.",
+            checked = notifications,
+            onCheckedChange = {
+                notifications = it
+                viewModel.setDownloadNotificationsEnabled(it)
+            },
+            switchModifier = Modifier.testTag("pref_download_notifications"),
+        )
     }
 }
 
@@ -219,28 +236,27 @@ private data class ThemePreviewOption(
 fun AppearanceScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
     val options = listOf(
-        ThemePreviewOption("LIGHT", "Light", "Porcelain canvas with crisp deep teal ink", Color(0xFFF7FAFA), Color(0xFFFFFFFF), Color(0xFF0D9488)),
-        ThemePreviewOption("DARK", "Dark", "Deep obsidian surfaces with luminous teal accents", Color(0xFF0B0F14), Color(0xFF141C24), Color(0xFF2DD4BF)),
-        ThemePreviewOption("AMOLED", "AMOLED", "True pitch-black OLED canvas with luminous teal", Color(0xFF000000), Color(0xFF0E141B), Color(0xFF2DD4BF)),
+        ThemePreviewOption("LIGHT", "Light", "Warm paper canvas with Indigo accents", SlateLightBg, SlateLightSurface, BrandIndigo),
+        ThemePreviewOption("DARK", "Dark", "Neutral obsidian canvas with Violet accents", SlateDarkBg, SlateDarkCard, BrandIndigoLight),
+        ThemePreviewOption("AMOLED", "AMOLED", "True pitch-black OLED canvas with Violet accents", AmoledBg, AmoledCard, BrandIndigoLight),
     )
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Choose your look", style = MaterialTheme.typography.titleMedium)
-        options.forEach { option ->
-            val selected = appearance == option.value
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable { viewModel.setAppearance(option.value) },
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                )
-            ) {
+        SectionLabel("Theme")
+        InsetGroup {
+            options.forEachIndexed { index, option ->
+                val selected = appearance == option.value
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                            else Color.Transparent
+                        )
+                        .clickable { viewModel.setAppearance(option.value) }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -253,7 +269,10 @@ fun AppearanceScreen(viewModel: AiCoreViewModel) {
                         Modifier.size(width = 44.dp, height = 32.dp),
                         shape = RoundedCornerShape(8.dp),
                         color = option.canvas,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        )
                     ) {
                         Box(Modifier.fillMaxSize().padding(4.dp)) {
                             Box(
@@ -278,10 +297,14 @@ fun AppearanceScreen(viewModel: AiCoreViewModel) {
                         Text(option.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (index < options.lastIndex) {
+                    SettingsRowDivider(insetIcon = false)
+                }
             }
         }
         Text(
-            "Uses your Android font and display size.",
+            "Follows your Android font and display size settings.",
+            modifier = Modifier.padding(horizontal = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -293,9 +316,10 @@ fun PrivacyScreen() {
     val uri = LocalUriHandler.current
     LazyColumn(
         Modifier.fillMaxSize().testTag("privacy_list"),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SectionLabel("On-device & cloud") }
         item {
             ScreenCard {
                 StatusPill("Private by design", StatusTone.SUCCESS, leadingDot = true)
@@ -311,6 +335,7 @@ fun PrivacyScreen() {
                 )
             }
         }
+        item { SectionLabel("Network & backups") }
         item {
             ScreenCard {
                 Text("Keys, search & backups", style = MaterialTheme.typography.titleMedium)
@@ -325,9 +350,15 @@ fun PrivacyScreen() {
                 )
             }
         }
+        item { SectionLabel("Documentation") }
         item {
-            TextButton(onClick = { runCatching { uri.openUri("https://haveanidea.co/better-intelligence/privacy/") } }) {
-                Text("Privacy policy")
+            InsetGroup {
+                SettingsNavigationRow(
+                    title = "Privacy policy",
+                    subtitle = "Read how Better Intelligence handles data",
+                    icon = Icons.Default.Description,
+                    onClick = { runCatching { uri.openUri("https://haveanidea.co/better-intelligence/privacy/") } },
+                )
             }
         }
     }
@@ -349,9 +380,10 @@ fun AdvancedSettingsScreen(viewModel: AiCoreViewModel) {
 
     LazyColumn(
         Modifier.fillMaxSize().testTag("advanced_list"),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SectionLabel("Processing") }
         item { TaskResourceSettings(viewModel) }
         item {
             DetailDisclosure("Model context", "Default context for connected apps") {
@@ -379,7 +411,7 @@ fun AdvancedSettingsScreen(viewModel: AiCoreViewModel) {
                     Surface(
                         Modifier.size(38.dp),
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.AutoMode, null, tint = MaterialTheme.colorScheme.primary)
@@ -412,6 +444,7 @@ fun AdvancedSettingsScreen(viewModel: AiCoreViewModel) {
                 )
             }
         }
+        item { SectionLabel("Hardware & benchmarks") }
         item {
             DetailDisclosure(
                 "Hardware monitoring",
@@ -476,14 +509,24 @@ fun AdvancedSettingsScreen(viewModel: AiCoreViewModel) {
                 )
             }
         }
+        item { SectionLabel("About") }
         item {
             ScreenCard {
-                Text("About Better Intelligence", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("About Better Intelligence", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                SettingsRowDivider(insetIcon = false)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = viewModel::unloadActiveModel,
@@ -492,9 +535,18 @@ fun AdvancedSettingsScreen(viewModel: AiCoreViewModel) {
                     ) { Text("Free model memory") }
                     TextButton(onClick = viewModel::clearIpcLogs) { Text("Clear app access logs") }
                 }
-                TextButton(onClick = {
-                    runCatching { uri.openUri("https://github.com/sidhrthmnn/BetterIntelligence/blob/main/docs/THIRD_PARTY_NOTICES.md") }
-                }) { Text("Licences and model terms") }
+            }
+        }
+        item {
+            InsetGroup {
+                SettingsNavigationRow(
+                    title = "Licences & model terms",
+                    subtitle = "Open-source and third-party notices",
+                    icon = Icons.Default.Description,
+                    onClick = {
+                        runCatching { uri.openUri("https://github.com/sidhrthmnn/BetterIntelligence/blob/main/docs/THIRD_PARTY_NOTICES.md") }
+                    },
+                )
             }
         }
     }
