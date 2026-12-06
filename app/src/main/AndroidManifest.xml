@@ -28,6 +28,8 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <intent><action android:name="android.view.InputMethod" /></intent>
+        <intent><action android:name="${applicationId}.ACTION_CLIENT_DISCOVERY" /></intent>
     </queries>
 
     <application

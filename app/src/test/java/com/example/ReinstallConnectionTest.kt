@@ -67,4 +67,8 @@ class ReinstallConnectionTest {
         DownloadQueueStore(context).setWifiOnly(true)
         assertTrue(DownloadQueueStore(context).wifiOnly())
     }
+    @Test fun manifestDoesNotDeclareQueryAllPackages() {
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        assertFalse("android.permission.QUERY_ALL_PACKAGES" in info.requestedPermissions.orEmpty())
+    }
 }

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -165,6 +166,18 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                                 } else {
                                     IconButton(onClick = viewModel::navigateBack, modifier = Modifier.testTag("navigate_back")) {
                                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                                    }
+                                }
+                            },
+                            actions = {
+                                if (destination == AppTab.CONNECT) {
+                                    val connectSnapshot by viewModel.connectedAppsSnapshot.collectAsState()
+                                    IconButton(
+                                        onClick = { viewModel.refreshConnectedApps(userInitiated = true) },
+                                        enabled = !connectSnapshot.refreshing,
+                                        modifier = Modifier.testTag("connect_refresh_button"),
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = "Refresh connected apps")
                                     }
                                 }
                             },

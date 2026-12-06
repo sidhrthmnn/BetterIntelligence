@@ -80,6 +80,31 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     internal val clientWork = repository.clientRequests.work
     internal val modelLoadCount = repository.modelLoadingCount
     internal val preparation = repository.clientPreparation.state
+    internal val connectedAppsSnapshot = repository.connectedAppsSnapshot
+
+    fun refreshConnectedApps(@Suppress("UNUSED_PARAMETER") userInitiated: Boolean = false) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.refreshConnectedApps()
+            readMemoryDiagnostics()
+        }
+    }
+
+    internal fun approveDetectedApp(app: com.example.data.InstalledClientInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!repository.approveDetectedClient(app)) {
+                _userMessage.value = "This app changed or is no longer available. Refresh and try again."
+            }
+            repository.refreshConnectedApps()
+        }
+    }
+
+    fun prepareConnectedRuntime() {
+        if (repository.engine.telemetry.value.isRunning) {
+            _userMessage.value = "AI is currently busy with a request."
+            return
+        }
+        repository.clientPreparation.request()
+    }
 
     fun updateTaskSettings(type: TaskType, transform: (CapabilitySettings) -> CapabilitySettings) {
         viewModelScope.launch(Dispatchers.IO) { repository.taskSettings.update(type, transform) }
@@ -849,6 +874,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
             if (!repository.setClientAllAccess(policy, allowed)) {
                 _userMessage.value = "This connection changed. Review the app and try again."
             }
+            repository.refreshConnectedApps()
         }
     }
 
@@ -871,35 +897,29 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     }
 
     fun toggleClientWhitelist(packageName: String, isWhitelisted: Boolean) {
-        viewModelScope.launch {
-            val existing = repository.clientPolicies.stateIn(viewModelScope).value.find { it.packageName == packageName }
-            if (existing != null) {
-                repository.updatePolicy(existing.copy(isWhitelisted = isWhitelisted))
-            }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setClientWhitelisted(packageName, isWhitelisted)
+            repository.refreshConnectedApps()
         }
     }
 
     fun updateClientRateLimit(packageName: String, rateLimit: Int) {
-        viewModelScope.launch {
-            val existing = repository.clientPolicies.stateIn(viewModelScope).value.find { it.packageName == packageName }
-            if (existing != null) {
-                repository.updatePolicy(existing.copy(rateLimitPerMin = rateLimit))
-            }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setClientRateLimit(packageName, rateLimit)
         }
     }
 
     fun toggleClientBlocked(packageName: String, isBlocked: Boolean) {
-        viewModelScope.launch {
-            val existing = repository.clientPolicies.stateIn(viewModelScope).value.find { it.packageName == packageName }
-            if (existing != null) {
-                repository.updatePolicy(existing.copy(isBlocked = isBlocked))
-            }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setClientBlocked(packageName, isBlocked)
+            repository.refreshConnectedApps()
         }
     }
 
     fun deleteClientPolicy(packageName: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.deletePolicy(packageName)
+            repository.refreshConnectedApps()
         }
     }
 

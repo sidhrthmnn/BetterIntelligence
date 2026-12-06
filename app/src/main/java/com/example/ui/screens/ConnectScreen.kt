@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -17,13 +18,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.ClientAppPolicyEntity
 import com.example.data.ConnectedAppPermissions
+import com.example.data.EnrolledAppHealth
+import com.example.data.InstalledClientInfo
 import com.example.tasks.TaskModels
 import com.example.tasks.TaskType
 import com.example.ui.AiCoreViewModel
@@ -34,9 +40,11 @@ import com.example.ui.components.SectionLabel
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StatusTone
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectScreen(viewModel: AiCoreViewModel) {
     val policies by viewModel.clientPolicies.collectAsState()
+    val snapshot by viewModel.connectedAppsSnapshot.collectAsState()
     val telemetry by viewModel.telemetry.collectAsState()
     val active by viewModel.activeModel.collectAsState()
     val loading by viewModel.modelLoadCount.collectAsState()
@@ -45,6 +53,24 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
     val activity by viewModel.taskActivity.collectAsState(initial = emptyList())
     val models by viewModel.allModels.collectAsState()
     val installed = remember(models) { models.filter { it.isInstalled } }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) { viewModel.refreshConnectedApps() }
+    DisposableEffect(lifecycleOwner) {
+        var skipInitialResume = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (skipInitialResume) {
+                    skipInitialResume = false
+                } else {
+                    viewModel.refreshConnectedApps()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val preparing = loading > 0 || preparation.preparing || work?.phase in setOf("LOADING", "LOADING_MODEL")
     val status = when {
         preparing -> "Loading local AI"
@@ -65,91 +91,145 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
     val connected = policies.filter { it.isWhitelisted && !it.isBlocked }
     val blocked = policies.filter { it.isBlocked }
 
-    LazyColumn(
-        Modifier.fillMaxSize().testTag("connect_list"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    PullToRefreshBox(
+        isRefreshing = snapshot.refreshing,
+        onRefresh = { viewModel.refreshConnectedApps(userInitiated = true) },
+        modifier = Modifier.fillMaxSize(),
     ) {
-        item {
-            ScreenCard {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Connected runtime", style = MaterialTheme.typography.titleMedium)
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("connect_list"),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                ScreenCard {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Connected runtime", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                active?.name?.substringBefore(" · ") ?: "No active model selected",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        StatusPill(text = status, tone = statusTone, leadingDot = true)
+                    }
+                    if (snapshot.refreshing) {
                         Text(
-                            active?.name?.substringBefore(" · ") ?: "No active model selected",
+                            "Checking installed and system apps…",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("connect_summary"),
+                        )
+                    } else if (snapshot.lastCheckedAt > 0L) {
+                        val parts = buildList {
+                            add("${connected.size} connected")
+                            add("${snapshot.connectedSystemCount} system")
+                            if (snapshot.detectedApps.isNotEmpty()) add("${snapshot.detectedApps.size} detected")
+                        }
+                        Text(
+                            parts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("connect_summary"),
                         )
                     }
-                    StatusPill(text = status, tone = statusTone, leadingDot = true)
-                }
-                if (active == null && !preparing && work == null && !telemetry.isModelLoaded) {
-                    FilledTonalButton(
-                        onClick = { viewModel.selectTab(AppTab.MODELS) },
-                        shape = RoundedCornerShape(12.dp)
-                    ) { Text("Open Models") }
+                    if (active == null && !preparing && work == null && !telemetry.isModelLoaded) {
+                        FilledTonalButton(
+                            onClick = { viewModel.selectTab(AppTab.MODELS) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Open Models") }
+                    } else if (active != null && !telemetry.isModelLoaded && !preparing && work == null) {
+                        FilledTonalButton(
+                            onClick = { viewModel.prepareConnectedRuntime() },
+                            modifier = Modifier.testTag("connect_load_model"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Load model") }
+                    }
                 }
             }
-        }
-        if (pending.isNotEmpty()) item { SectionLabel("Requests") }
-        items(pending, key = { it.packageName }) { AppAccessCard(it, viewModel, installed, false, null) }
-        if (connected.isNotEmpty()) item { SectionLabel("Allowed") }
-        items(connected, key = { it.packageName }) { policy ->
-            val last = activity.firstOrNull { it.callingPackage == policy.packageName }
-            AppAccessCard(policy, viewModel, installed, work?.packageName == policy.packageName, last?.status)
-        }
-        if (blocked.isNotEmpty()) item { SectionLabel("Blocked") }
-        items(blocked, key = { it.packageName }) { AppAccessCard(it, viewModel, installed, false, null) }
-        if (policies.isEmpty()) item {
-            ScreenCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        Modifier.size(40.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Apps, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (pending.isNotEmpty()) item { SectionLabel("Requests") }
+            items(pending, key = { it.packageName }) { policy ->
+                AppAccessCard(policy, viewModel, installed, false, null, snapshot.enrolledHealth[policy.packageName])
+            }
+            if (connected.isNotEmpty()) item { SectionLabel("Allowed") }
+            items(connected, key = { it.packageName }) { policy ->
+                val last = activity.firstOrNull { it.callingPackage == policy.packageName }
+                AppAccessCard(
+                    policy = policy,
+                    viewModel = viewModel,
+                    installedModels = installed,
+                    running = work?.packageName == policy.packageName,
+                    lastStatus = last?.status,
+                    health = snapshot.enrolledHealth[policy.packageName],
+                )
+            }
+            if (snapshot.detectedApps.isNotEmpty()) item { SectionLabel("Detected on device") }
+            items(snapshot.detectedApps, key = { "detected_${it.packageName}" }) { app ->
+                DetectedAppCard(app, viewModel)
+            }
+            if (blocked.isNotEmpty()) item { SectionLabel("Blocked") }
+            items(blocked, key = { it.packageName }) { policy ->
+                AppAccessCard(policy, viewModel, installed, false, null, snapshot.enrolledHealth[policy.packageName])
+            }
+            if (policies.isEmpty() && snapshot.detectedApps.isEmpty()) item {
+                ScreenCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            Modifier.size(40.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Apps, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("No connection requests", Modifier.testTag("no_connected_apps"), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Choose Better Intelligence in a compatible app and request an AI action.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("No connection requests", Modifier.testTag("no_connected_apps"), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Choose Better Intelligence in a compatible app and request an AI action.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
-        }
-        item {
-            DetailDisclosure("Connection help") {
-                Text(
-                    "Open the other app, select Better Intelligence, then run an AI action. Review its request here.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    "After reinstalling Better Intelligence, repeat these steps to grant access again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            item {
+                DetailDisclosure("Connection help") {
+                    Text(
+                        "Open the other app, select Better Intelligence, then run an AI action. Review its request here.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Pull down or tap Refresh to scan compatible apps, keyboards, and system apps on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "After reinstalling Better Intelligence, repeat these steps to grant access again.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppAccessCard(
     policy: ClientAppPolicyEntity,
     viewModel: AiCoreViewModel,
     installedModels: List<com.example.data.ModelEntity>,
     running: Boolean,
-    lastStatus: String?
+    lastStatus: String?,
+    health: EnrolledAppHealth?,
 ) {
     var expanded by rememberSaveable(policy.packageName) { mutableStateOf(false) }
     val textModels = installedModels.filter { TaskType.TEXT_GENERATION in TaskModels.capabilities(it) }
@@ -189,7 +269,26 @@ private fun AppAccessCard(
                         connected -> "Limited access" to StatusTone.WARNING
                         else -> "Awaiting approval" to StatusTone.WARNING
                     }
-                    StatusPill(text = badgeText, tone = badgeTone, leadingDot = running)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusPill(text = badgeText, tone = badgeTone, leadingDot = running)
+                        if (health?.isSystemApp == true) {
+                            StatusPill(
+                                text = "System app",
+                                tone = StatusTone.NEUTRAL,
+                                modifier = Modifier.testTag("system_app_badge_${policy.packageName}"),
+                            )
+                        }
+                        if (health != null && !health.isInstalledOrVisible) {
+                            StatusPill(text = "Not detected", tone = StatusTone.WARNING)
+                        } else if (health?.signatureChanged == true) {
+                            StatusPill(text = "Signature changed", tone = StatusTone.WARNING)
+                        } else if (health != null && !health.declaresPermission) {
+                            StatusPill(text = "Permission missing", tone = StatusTone.WARNING)
+                        }
+                    }
                 }
                 if (connected || policy.isBlocked) {
                     TextButton(
@@ -226,6 +325,25 @@ private fun AppAccessCard(
                     )
                 }
             }
+            if (health != null && !health.isInstalledOrVisible) {
+                Text(
+                    "Not currently detected on this device. Existing connection settings are preserved.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (health?.signatureChanged == true) {
+                Text(
+                    "This app’s signing certificate changed. Turn access off, then back on to re-approve.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (health != null && !health.declaresPermission) {
+                Text(
+                    "This app no longer declares Better Intelligence’s connection permission.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (connected) {
                 val model = textModels.find { it.id == policy.primaryModelId }?.name?.substringBefore(" · ")
                 if (policy.allowInference) {
@@ -241,6 +359,16 @@ private fun AppAccessCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+            if (!connected && !policy.isBlocked && health != null && !health.isInstalledOrVisible) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        onClick = { viewModel.deleteClientPolicy(policy.packageName) },
+                        modifier = Modifier.testTag("remove_app_${policy.packageName}"),
+                    ) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
             if (expanded && (connected || policy.isBlocked)) {
@@ -271,7 +399,89 @@ private fun AppAccessCard(
                     TextButton(onClick = { viewModel.toggleClientBlocked(policy.packageName, !policy.isBlocked) }) {
                         Text(if (policy.isBlocked) "Unblock app" else "Block app")
                     }
+                    TextButton(
+                        onClick = { viewModel.deleteClientPolicy(policy.packageName) },
+                        modifier = Modifier.testTag("remove_app_${policy.packageName}"),
+                    ) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                    }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetectedAppCard(
+    app: InstalledClientInfo,
+    viewModel: AiCoreViewModel,
+) {
+    val context = LocalContext.current
+    val icon by produceState<android.graphics.Bitmap?>(null, app.packageName) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getApplicationIcon(app.packageName).toBitmap(48, 48)
+            }.getOrNull()
+        }
+    }
+    ScreenCard(modifier = Modifier.testTag("detected_app_${app.packageName}")) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (icon != null) {
+                    Image(icon!!.asImageBitmap(), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
+                } else {
+                    Surface(
+                        Modifier.size(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Apps, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(app.appName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusPill(text = "Ready to connect", tone = StatusTone.NEUTRAL)
+                        if (app.isSystemApp) {
+                            StatusPill(
+                                text = "System app",
+                                tone = StatusTone.NEUTRAL,
+                                modifier = Modifier.testTag("system_app_badge_${app.packageName}"),
+                            )
+                        }
+                    }
+                    Text(
+                        app.packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Allow app access", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Text and media AI, structured results, app context, and access to read or write eligible shared memories. Each model download still needs approval.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = false,
+                    onCheckedChange = { if (it) viewModel.approveDetectedApp(app) },
+                    modifier = Modifier.testTag("allow_detected_${app.packageName}").semantics {
+                        contentDescription = "Allow app access for ${app.appName}"
+                    },
+                )
             }
         }
     }

@@ -165,6 +165,10 @@ class AiCoreRepository(
     private val _modelRecommendation = MutableStateFlow<ModelRecommendation?>(null)
     val modelRecommendation: StateFlow<ModelRecommendation?> = _modelRecommendation.asStateFlow()
 
+    private val connectedAppsLock = Mutex()
+    private val _connectedAppsSnapshot = MutableStateFlow(ConnectedAppsSnapshot())
+    internal val connectedAppsSnapshot: StateFlow<ConnectedAppsSnapshot> = _connectedAppsSnapshot.asStateFlow()
+
     private val repositoryScope = CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
     internal val taskSettings = TaskSettings(appContext)
     internal val clientRequests = ClientRequests()
@@ -1125,20 +1129,180 @@ class AiCoreRepository(
         val pkg = reviewed.packageName
         if (pkg == appContext.packageName) return false
         // Enrollment refresh can invalidate a request after the user opened the app list.
-        if (enabled) {
-            val signer = com.example.ipc.LocalAiCaller.signer(appContext, pkg) ?: return false
+        val signer = if (enabled) {
+            val currentSigner = com.example.ipc.LocalAiCaller.signer(appContext, pkg) ?: return false
             registerClient(pkg)
-            if (signer != reviewed.signerDigest) return false
-        }
+            if (reviewed.signerDigest != null && currentSigner != reviewed.signerDigest) return false
+            currentSigner
+        } else null
+        val liveSigner = if (!enabled) com.example.ipc.LocalAiCaller.signer(appContext, pkg) else null
         val updated = database.withTransaction {
             val current = clientPolicyDao.getPolicyForPackage(pkg) ?: return@withTransaction false
-            if (current.isBlocked || current.signerDigest != reviewed.signerDigest) return@withTransaction false
-            clientPolicyDao.insertOrUpdatePolicy(ConnectedAppPermissions.set(current, enabled))
+            if (current.isBlocked) return@withTransaction false
+            if (enabled && current.signerDigest != (reviewed.signerDigest ?: signer)) return@withTransaction false
+            val next = if (enabled) {
+                ConnectedAppPermissions.set(current, true)
+            } else {
+                ConnectedAppPermissions.set(current, false).copy(signerDigest = liveSigner ?: current.signerDigest)
+            }
+            clientPolicyDao.insertOrUpdatePolicy(next)
             if (!enabled) memoryDao.revokeAll(pkg)
             true
         }
         if (updated && !enabled) taskSettings.clearDownloadsFrom(pkg)
         return updated
+    }
+
+    internal suspend fun refreshConnectedApps(): ConnectedAppsSnapshot = connectedAppsLock.withLock {
+        _connectedAppsSnapshot.update { it.copy(refreshing = true) }
+        try {
+            withContext(Dispatchers.IO) {
+                val policies = clientPolicyDao.getAllPoliciesSnapshot()
+                val healthMap = LinkedHashMap<String, EnrolledAppHealth>(policies.size)
+                for (policy in policies) {
+                    val installed = ConnectedAppDiscovery.inspectPackage(appContext, policy.packageName)
+                    if (installed == null) {
+                        healthMap[policy.packageName] = EnrolledAppHealth(
+                            packageName = policy.packageName,
+                            isInstalledOrVisible = false,
+                            isSystemApp = false,
+                            declaresPermission = false,
+                            signatureChanged = false,
+                            currentSignerDigest = null,
+                        )
+                    } else {
+                        val signatureChanged = policy.signerDigest != null &&
+                            installed.signerDigest != null &&
+                            policy.signerDigest != installed.signerDigest
+                        healthMap[policy.packageName] = EnrolledAppHealth(
+                            packageName = policy.packageName,
+                            isInstalledOrVisible = true,
+                            isSystemApp = installed.isSystemApp,
+                            declaresPermission = installed.declaresPermission,
+                            signatureChanged = signatureChanged,
+                            currentSignerDigest = installed.signerDigest,
+                        )
+                        val needsSignerBackfill = policy.signerDigest == null && installed.signerDigest != null
+                        val needsNameRefresh = installed.appName != policy.appName &&
+                            !(installed.appName == installed.packageName && policy.appName != policy.packageName)
+                        if (needsSignerBackfill || needsNameRefresh) {
+                            database.withTransaction {
+                                val current = clientPolicyDao.getPolicyForPackage(policy.packageName) ?: return@withTransaction
+                                val nextSigner = if (current.signerDigest == null && installed.signerDigest != null) {
+                                    installed.signerDigest
+                                } else {
+                                    current.signerDigest
+                                }
+                                val nextName = if (installed.appName.isNotBlank() &&
+                                    !(installed.appName == installed.packageName && current.appName != current.packageName)
+                                ) {
+                                    installed.appName
+                                } else {
+                                    current.appName
+                                }
+                                if (nextSigner != current.signerDigest || nextName != current.appName) {
+                                    clientPolicyDao.insertOrUpdatePolicy(current.copy(appName = nextName, signerDigest = nextSigner))
+                                }
+                            }
+                        }
+                    }
+                }
+                val enrolledPackages = policies.map { it.packageName }.toSet()
+                val detected = ConnectedAppDiscovery.scanVisibleCompatibleApps(appContext)
+                    .filterNot { it.packageName in enrolledPackages }
+                analyzeHardware(appContext)
+                val latestPolicies = clientPolicyDao.getAllPoliciesSnapshot()
+                val connectedSystemCount = latestPolicies.count {
+                    it.isWhitelisted && !it.isBlocked && healthMap[it.packageName]?.isSystemApp == true
+                }
+                val detectedSystemCount = detected.count { it.isSystemApp }
+                ConnectedAppsSnapshot(
+                    refreshing = false,
+                    lastCheckedAt = System.currentTimeMillis(),
+                    enrolledHealth = healthMap,
+                    detectedApps = detected,
+                    connectedSystemCount = connectedSystemCount,
+                    detectedSystemCount = detectedSystemCount,
+                ).also { _connectedAppsSnapshot.value = it }
+            }
+        } finally {
+            _connectedAppsSnapshot.update { if (it.refreshing) it.copy(refreshing = false) else it }
+        }
+    }
+
+    internal suspend fun approveDetectedClient(detected: InstalledClientInfo): Boolean {
+        if (detected.packageName == appContext.packageName) return false
+        val live = withContext(Dispatchers.IO) { ConnectedAppDiscovery.inspectPackage(appContext, detected.packageName) }
+            ?: return false
+        if (!live.declaresPermission) return false
+        val signer = live.signerDigest ?: return false
+        if (detected.signerDigest != null && detected.signerDigest != signer) return false
+        val committed = database.withTransaction {
+            val existing = clientPolicyDao.getPolicyForPackage(live.packageName)
+            if (existing != null) {
+                if (existing.isBlocked || (existing.signerDigest != null && existing.signerDigest != signer)) {
+                    return@withTransaction false
+                }
+                clientPolicyDao.insertOrUpdatePolicy(
+                    ConnectedAppPermissions.set(existing.copy(appName = live.appName, signerDigest = signer), true)
+                )
+            } else {
+                val base = ClientAppPolicyEntity(
+                    packageName = live.packageName,
+                    appName = live.appName,
+                    allowInference = false,
+                    allowStructuredJson = false,
+                    signerDigest = signer,
+                )
+                clientPolicyDao.insertOrUpdatePolicy(ConnectedAppPermissions.set(base, true))
+            }
+            true
+        }
+        if (committed) {
+            _connectedAppsSnapshot.update { current ->
+                val remaining = current.detectedApps.filterNot { it.packageName == live.packageName }
+                val updatedHealth = current.enrolledHealth + (
+                    live.packageName to EnrolledAppHealth(
+                        packageName = live.packageName,
+                        isInstalledOrVisible = true,
+                        isSystemApp = live.isSystemApp,
+                        declaresPermission = live.declaresPermission,
+                        signatureChanged = false,
+                        currentSignerDigest = signer,
+                    )
+                )
+                current.copy(
+                    detectedApps = remaining,
+                    enrolledHealth = updatedHealth,
+                    connectedSystemCount = if (live.isSystemApp) current.connectedSystemCount + 1 else current.connectedSystemCount,
+                    detectedSystemCount = remaining.count { it.isSystemApp },
+                )
+            }
+        }
+        return committed
+    }
+
+    internal suspend fun setClientBlocked(pkg: String, isBlocked: Boolean) {
+        val updated = database.withTransaction {
+            val current = clientPolicyDao.getPolicyForPackage(pkg) ?: return@withTransaction false
+            clientPolicyDao.insertOrUpdatePolicy(current.copy(isBlocked = isBlocked))
+            true
+        }
+        if (updated && isBlocked) taskSettings.clearDownloadsFrom(pkg)
+    }
+
+    internal suspend fun setClientWhitelisted(pkg: String, isWhitelisted: Boolean) {
+        database.withTransaction {
+            val current = clientPolicyDao.getPolicyForPackage(pkg) ?: return@withTransaction
+            clientPolicyDao.insertOrUpdatePolicy(current.copy(isWhitelisted = isWhitelisted))
+        }
+    }
+
+    internal suspend fun setClientRateLimit(pkg: String, rateLimit: Int) {
+        database.withTransaction {
+            val current = clientPolicyDao.getPolicyForPackage(pkg) ?: return@withTransaction
+            clientPolicyDao.insertOrUpdatePolicy(current.copy(rateLimitPerMin = rateLimit))
+        }
     }
 
     suspend fun isPackageAllowed(packageName: String): Boolean {

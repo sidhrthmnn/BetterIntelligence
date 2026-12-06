@@ -82,6 +82,9 @@ interface ClientPolicyDao {
     @Query("SELECT * FROM client_policies ORDER BY lastAccessTimestamp DESC")
     fun getAllPolicies(): Flow<List<ClientAppPolicyEntity>>
 
+    @Query("SELECT * FROM client_policies ORDER BY lastAccessTimestamp DESC")
+    suspend fun getAllPoliciesSnapshot(): List<ClientAppPolicyEntity>
+
     @Query("SELECT * FROM client_policies WHERE packageName = :pkg LIMIT 1")
     suspend fun getPolicyForPackage(pkg: String): ClientAppPolicyEntity?
 
