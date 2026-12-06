@@ -29,6 +29,7 @@ import com.example.cloud.CloudProviderState
 import com.example.ui.AiCoreViewModel
 import com.example.ui.components.CloudChatConsent
 import com.example.ui.components.CloudChatConsentDialog
+import com.example.ui.components.CloudProviderLogoTile
 import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.InsetGroup
 import com.example.ui.components.ScreenCard
@@ -126,11 +127,10 @@ fun CloudModelsScreen(
                 configured.forEachIndexed { index, pState ->
                     val isActive = (cloudSettings.activeSelection as? ActiveModelSelection.Cloud)?.provider == pState.provider
                     val displayedModel = if (isActive && activeCloud != null) activeCloud.second else pState.selectedModel
-                    SettingsNavigationRow(
-                        title = pState.provider.displayName,
-                        subtitle = providerRowSubtitle(pState, displayedModel, isActive),
-                        icon = providerIcon(pState.provider),
-                        modifier = Modifier.testTag("cloud_provider_${pState.provider.name}"),
+                    CloudProviderNavigationRow(
+                        state = pState,
+                        modelId = displayedModel,
+                        isActive = isActive,
                         onClick = { editingProvider = pState.provider },
                     )
                     if (index < configured.lastIndex) SettingsRowDivider()
@@ -142,13 +142,7 @@ fun CloudModelsScreen(
             SectionLabel(if (configured.isEmpty()) "Choose a provider" else "Add a provider")
             InsetGroup {
                 available.forEachIndexed { index, pState ->
-                    SettingsNavigationRow(
-                        title = pState.provider.displayName,
-                        subtitle = providerRowSubtitle(pState, pState.selectedModel, isActive = false),
-                        icon = providerIcon(pState.provider),
-                        modifier = Modifier.testTag("cloud_provider_${pState.provider.name}"),
-                        onClick = { editingProvider = pState.provider },
-                    )
+                    CloudProviderNavigationRow(state = pState, onClick = { editingProvider = pState.provider })
                     if (index < available.lastIndex) SettingsRowDivider()
                 }
             }
@@ -186,10 +180,20 @@ fun CloudModelsScreen(
     }
 }
 
-private fun providerIcon(provider: CloudProviderId) = when (provider) {
-    CloudProviderId.OPENROUTER -> Icons.Default.Hub
-    CloudProviderId.CUSTOM -> Icons.Default.Dns
-    else -> Icons.Default.Cloud
+@Composable
+internal fun CloudProviderNavigationRow(
+    state: CloudProviderState,
+    modelId: String = state.selectedModel,
+    isActive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    SettingsNavigationRow(
+        title = state.provider.displayName,
+        subtitle = providerRowSubtitle(state, modelId, isActive),
+        leadingContent = { CloudProviderLogoTile(state.provider) },
+        modifier = Modifier.testTag("cloud_provider_" + state.provider.name),
+        onClick = onClick,
+    )
 }
 
 private fun providerRowSubtitle(state: CloudProviderState, modelId: String, isActive: Boolean): String {

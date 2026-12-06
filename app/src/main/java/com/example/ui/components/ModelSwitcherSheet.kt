@@ -126,7 +126,7 @@ internal fun ModelSwitcherSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
+                                CloudProviderLogoTile(providerState.provider)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         "${providerState.provider.shortName} · ${providerState.selectedModel}",

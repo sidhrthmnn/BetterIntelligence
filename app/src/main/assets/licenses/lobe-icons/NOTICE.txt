@@ -1,0 +1,4 @@
+Provider marks adapted (trimmed and resized) from @lobehub/icons-static-webp 2.11.0.
+https://github.com/lobehub/lobe-icons/tree/3009f1099393972dfeb5e2f07e2cd80da1a0e5ed
+Lobe Icons is MIT-licensed; see LICENSE.txt. All brand marks remain the
+property of their respective owners and identify compatible providers only.

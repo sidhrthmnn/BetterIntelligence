@@ -45,8 +45,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.chat.*
+import com.example.cloud.CloudProviderId
 import com.example.data.ChatMessageEntity
 import com.example.ui.components.AnswerCard
+import com.example.ui.components.CloudProviderLogoTile
 import com.example.ui.theme.BrandAmber
 import com.example.ui.theme.BrandEmerald
 import com.example.ui.theme.chatColors
@@ -229,7 +231,7 @@ internal fun ChatScreen(
                 isCloud = activeCloud != null,
                 cloudSupportsWebSearch = activeCloud?.first?.provider?.supportsNativeWebSearch == true,
                 cloudWebSearch = cloudWebSearch,
-                cloudProviderName = activeCloud?.first?.provider?.shortName,
+                cloudProvider = activeCloud?.first?.provider,
                 activeModelLabel = activeModelLabel,
                 hasLocalModel = activeLocal != null,
                 isModelLoaded = isModelLoaded,
@@ -361,7 +363,7 @@ private fun ChatInput(
     isCloud: Boolean,
     cloudSupportsWebSearch: Boolean,
     cloudWebSearch: Boolean,
-    cloudProviderName: String?,
+    cloudProvider: CloudProviderId?,
     activeModelLabel: String,
     hasLocalModel: Boolean,
     isModelLoaded: Boolean,
@@ -419,7 +421,7 @@ private fun ChatInput(
                 onValueChange = chat::updateDraft,
                 placeholder = {
                     Text(
-                        if (isCloud) "Ask ${cloudProviderName ?: "Cloud AI"}…" else "Message Better Intelligence…",
+                        if (isCloud) "Ask ${cloudProvider?.shortName ?: "Cloud AI"}…" else "Message Better Intelligence…",
                         color = colors.secondary,
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
@@ -500,8 +502,8 @@ private fun ChatInput(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (isCloud) {
-                                Icon(Icons.Default.Cloud, null, Modifier.size(13.dp), tint = colors.accent)
+                            if (cloudProvider != null) {
+                                CloudProviderLogoTile(cloudProvider, size = 20.dp)
                             } else {
                                 Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
                             }
