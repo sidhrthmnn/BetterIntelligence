@@ -58,7 +58,7 @@ class AutomaticSetupDeviceTest {
         part.writeBytes(ByteArray(8192) { 7 })
         dao.updateModel(model.copy(downloadState = "PAUSED", downloadProgress = .1f))
         compose.runOnUiThread { vm.selectTab(AppTab.MODELS) }
-        compose.onNodeWithTag("model_source_downloads").performClick()
+        compose.onNodeWithTag("model_source_bi").performClick()
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("delete_partial_${model.id}"))
         compose.onNodeWithTag("delete_partial_${model.id}").performClick()
         compose.onNodeWithTag("confirm_delete_partial").performClick()
@@ -165,7 +165,7 @@ class AutomaticSetupDeviceTest {
         withTimeout(15_000) { while (repo.modelForDownload(model.id)?.downloadState != "PAUSED") delay(100) }
         val bytes = part.length(); assertTrue(bytes > 0)
         compose.runOnUiThread { vm.selectTab(AppTab.MODELS) }
-        compose.onNodeWithTag("model_source_downloads").performClick()
+        compose.onNodeWithTag("model_source_bi").performClick()
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("delete_partial_${model.id}"))
         compose.onNodeWithTag("delete_partial_${model.id}").performClick()
         compose.onNodeWithTag("confirm_delete_partial").performClick()
@@ -187,28 +187,6 @@ class AutomaticSetupDeviceTest {
         repo.updatePolicy(ClientAppPolicyEntity("com.example.betterclient.rustvalidation", "Isolated compatibility client",
             isWhitelisted = true, allowReadMemory = false, allowWriteMemory = false, rateLimitPerMin = 60))
         repo.unloadModel() // The separate client's first request must prepare the shared model.
-    }
-
-    @Test fun actualImportedEncoderRanksPassagesAndReleasesResources(): Unit = runBlocking {
-        assumeTrue(args.getString("localEncoder") == "true")
-        repo.awaitModelInitialization(); repo.unloadModel()
-        val source = File(context.filesDir, "embedding-test.gguf")
-        check(source.isFile)
-        val ranker = LocalEmbeddingRanker(context)
-        try {
-            ranker.import(android.net.Uri.fromFile(source))
-            assertTrue(ranker.available())
-            val question = "Which gas do plants absorb during photosynthesis?"
-            val sources = listOf(
-                com.example.grounding.EvidenceSource(1, "Plants", "https://fixture.example/plants", "Plants absorb carbon dioxide during photosynthesis to grow.", 1),
-                com.example.grounding.EvidenceSource(2, "Football", "https://fixture.example/football", "A football game has two teams and a referee.", 1))
-            val scores = ranker.scores(question, sources)
-            File(context.filesDir, "local-embedding-device.json").writeText(JSONObject(scores).put("syntheticPublicPassages", true).toString())
-            assertEquals(2, scores.size)
-            assertTrue(scores.toString(), scores.getValue(sources[0].url) > scores.getValue(sources[1].url))
-            assertFalse(File("/proc/self/maps").useLines { rows -> rows.any { it.contains("/passage-encoder.gguf") } })
-        } finally { ranker.remove() }
-        assertFalse(ranker.available())
     }
 
     @Test fun resumedTransferAfterProcessRecreation(): Unit = runBlocking {

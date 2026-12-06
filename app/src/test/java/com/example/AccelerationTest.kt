@@ -42,8 +42,9 @@ class AccelerationTest {
     }
 
     @Test fun gemmaContextFloorAndGpuExecutorReuseFollowActualConfiguration() {
-        val models = ModelLibrary.read(ApplicationProvider.getApplicationContext())
-        val gemma = models.first { it.filename == "gemma-4-E4B-it.litertlm" }
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        ModelLibrary.read(context)
+        val gemma = ModelLibrary.inferenceModel(context, "gemma-4-E4B-it.litertlm")!!
         assertEquals(1024, ModelLibrary.configuredContext(gemma, 512))
         assertEquals(2048, ModelLibrary.configuredContext(gemma, 2048))
         assertEquals(ModelLibrary.memoryEstimate(gemma, 1024), ModelLibrary.memoryEstimate(gemma, 512))

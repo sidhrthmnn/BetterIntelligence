@@ -301,6 +301,9 @@ internal class TaskRouter(private val context: Context, private val repository: 
             }
         } catch (_: CancellationException) { response = taskBundle("CANCELLED", work) }
         catch (e: TaskFailure) { response = taskBundle(e.code, work).apply { putString("message", e.message) } }
+        catch (e: com.example.cloud.CloudApiException) {
+            response = taskBundle("INFERENCE_FAILED", work).apply { putString("message", e.message) }
+        }
         catch (_: IllegalArgumentException) { response = taskBundle("INVALID_INPUT", work) }
         catch (error: Exception) {
             android.util.Log.w("BiTaskRouter", "${request.type.name} failed: ${error.javaClass.simpleName}")
@@ -317,6 +320,36 @@ internal class TaskRouter(private val context: Context, private val repository: 
         val request = work.request
         val polishing = request.type == TaskType.TEXT_POLISH
         val quality = request.quality ?: configuration.quality
+        val activeCloud = repository.activeCloudSelection()
+        if (activeCloud != null) {
+            val (providerState, _) = activeCloud
+            synchronized(lock) { work.selectedModel = -1L }
+            phase(work, "PROCESSING")
+            val polishParams = if (polishing) PolishText.parameters(4096, request.text) else null
+            val sysPrompt = polishParams?.systemPrompt ?: repository.buildClientSystemPrompt(work.caller.pkg, null)
+            val userPrompt = if (polishing) PolishText.prompt(request.text) else request.text
+            val response = repository.generateCloudText(
+                prompt = userPrompt,
+                systemPrompt = sysPrompt.orEmpty(),
+                history = if (polishing) emptyList() else request.history,
+                enableWebSearch = false,
+                temperature = if (polishing) 0f else 0.7f,
+                maxTokens = polishParams?.maxTokens ?: quality.outputTokens
+            ) { work.callback.onText(work.id, it) }
+            check(response.text.isNotBlank())
+            return TaskResult(
+                text = response.text,
+                modelId = -1L,
+                modelName = "${providerState.provider.shortName} · ${response.modelId}",
+                runtime = "Cloud (${providerState.provider.shortName})",
+                backend = "CLOUD",
+                loadMs = 0L,
+                firstTokenMs = 0L,
+                tokensPerSecond = 0f,
+                memoryMb = 0f,
+                thermal = "NONE"
+            )
+        }
         val size = repository.preferencesRepository.generationPreferences.first().contextSize.coerceIn(512, 4096)
         val (model, contextSize) = repository.selectTaskTextModel(work.caller.pkg, request.type, request.modelId,
             configuration.copy(quality = quality), size) {

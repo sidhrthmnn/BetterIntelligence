@@ -52,6 +52,8 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
     val work by viewModel.clientWork.collectAsState()
     val activity by viewModel.taskActivity.collectAsState(initial = emptyList())
     val models by viewModel.allModels.collectAsState()
+    val cloudSettings by viewModel.cloudSettings.collectAsState()
+    val activeCloud = cloudSettings.activeCloudOrNull()
     val installed = remember(models) { models.filter { it.isInstalled } }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -71,8 +73,10 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val preparing = loading > 0 || preparation.preparing || work?.phase in setOf("LOADING", "LOADING_MODEL")
+    val preparing = activeCloud == null && (loading > 0 || preparation.preparing || work?.phase in setOf("LOADING", "LOADING_MODEL"))
     val status = when {
+        activeCloud != null && work != null -> "Working on a request"
+        activeCloud != null -> "Ready · Cloud"
         preparing -> "Loading local AI"
         work != null || telemetry.isRunning -> "Working on a request"
         telemetry.isModelLoaded -> "Ready"
@@ -81,9 +85,8 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
         else -> "Choose a model"
     }
     val statusTone = when {
-        preparing -> StatusTone.PRIMARY
-        work != null || telemetry.isRunning -> StatusTone.PRIMARY
-        telemetry.isModelLoaded || active != null -> StatusTone.SUCCESS
+        preparing || work != null || (activeCloud == null && telemetry.isRunning) -> StatusTone.PRIMARY
+        activeCloud != null || telemetry.isModelLoaded || active != null -> StatusTone.SUCCESS
         preparation.phase == "LOW_MEMORY" -> StatusTone.WARNING
         else -> StatusTone.NEUTRAL
     }
@@ -111,7 +114,9 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Connected runtime", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                active?.name?.substringBefore(" · ") ?: "No active model selected",
+                                activeCloud?.let { "${it.first.provider.shortName} · ${it.second}" }
+                                    ?: active?.name?.substringBefore(" · ")
+                                    ?: "No active model selected",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -138,12 +143,12 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
                             modifier = Modifier.testTag("connect_summary"),
                         )
                     }
-                    if (active == null && !preparing && work == null && !telemetry.isModelLoaded) {
+                    if (activeCloud == null && active == null && !preparing && work == null && !telemetry.isModelLoaded) {
                         FilledTonalButton(
                             onClick = { viewModel.selectTab(AppTab.MODELS) },
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("Open Models") }
-                    } else if (active != null && !telemetry.isModelLoaded && !preparing && work == null) {
+                    } else if (activeCloud == null && active != null && !telemetry.isModelLoaded && !preparing && work == null) {
                         FilledTonalButton(
                             onClick = { viewModel.prepareConnectedRuntime() },
                             modifier = Modifier.testTag("connect_load_model"),

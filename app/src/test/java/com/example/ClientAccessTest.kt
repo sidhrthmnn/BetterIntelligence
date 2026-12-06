@@ -29,10 +29,9 @@ class ClientAccessTest {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repository = AiCoreRepository(context, db, EngineManager(context), SettingsPreferencesRepository(context))
         kotlinx.coroutines.withTimeout(10_000) { while (repository.isModelLoading) kotlinx.coroutines.delay(10) }
-        val primary = repository.allModels.first().single { it.filename == "gemma-4-E4B-it.litertlm" }
-        // This catalog row is installed, but its file is deliberately absent:
-        // rejected admission must return LOW_MEMORY before touching the loader.
-        db.modelDao().updateModel(primary.copy(isInstalled = true))
+        val template = com.example.engine.ModelLibrary.inferenceModel(context, "gemma-4-E4B-it.litertlm")!!
+        val primaryId = db.modelDao().insertModel(template.copy(id = 0, isInstalled = true, isCustom = true))
+        val primary = template.copy(id = primaryId, isInstalled = true, isCustom = true)
         repository.preferencesRepository.savePrimaryModelId(primary.id)
         repository.preferencesRepository.saveAutoRamFallback(false)
         val hardware = com.example.engine.HardwareAnalyzer.analyze(context)

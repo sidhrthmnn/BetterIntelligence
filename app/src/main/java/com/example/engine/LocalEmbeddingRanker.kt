@@ -2,7 +2,6 @@ package com.example.engine
 
 import android.content.Context
 import android.net.Uri
-import com.example.grounding.*
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
@@ -37,16 +36,5 @@ class LocalEmbeddingRanker(private val context: Context) {
     fun remove() { file.delete(); preferences.edit().clear().apply() }
     private fun safe(model: File): Boolean = HardwareAnalyzer.analyze(context).let {
         !it.isLowMemory && !it.isThermalThrottling && it.safeModelRamLimitMb >= model.length() / 1048576 * 3 + 384
-    }
-    fun scores(question: String, sources: List<EvidenceSource>): Map<String, Double> {
-        if (!available() || !safe(file)) return emptyMap()
-        return runCatching {
-            val candidates = sources.filter { ExactIdentity.accepts(question, it.title + " " + it.excerpt) }.take(8)
-            if (candidates.isEmpty()) return emptyMap()
-            NativeGguf.ensureAvailable()
-            val inputs = listOf(question.take(500)) + candidates.map { (it.title + " " + it.excerpt).take(900) }
-            val scores = NativeGguf.rankPassages(file.absolutePath.toByteArray(), inputs.map { it.toByteArray() }.toTypedArray()) ?: return emptyMap()
-            candidates.mapIndexedNotNull { index, source -> scores.getOrNull(index)?.takeIf(Float::isFinite)?.let { source.url to (it.coerceIn(-1f, 1f) * 5.0) } }.toMap()
-        }.getOrDefault(emptyMap())
     }
 }

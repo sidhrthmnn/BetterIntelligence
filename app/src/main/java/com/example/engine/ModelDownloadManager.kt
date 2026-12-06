@@ -35,7 +35,8 @@ data class HuggingFaceModelSearchResult(
     val likes: Int,
     val lastModified: String,
     val pipelineTag: String,
-    val ggufFileCount: Int
+    val ggufFileCount: Int,
+    val formats: Set<String> = emptySet()
 )
 
 data class HuggingFaceGgufFile(
@@ -75,65 +76,94 @@ class ModelDownloadManager(private val context: Context,
         get() = File(context.filesDir, "models").apply { mkdirs() }
 
     /**
-     * Search Hugging Face for formats supported by the packaged runtimes.
+     * Search or browse trending Hugging Face models for GGUF and LiteRT-LM packages.
      */
-    suspend fun searchHuggingFaceHub(query: String): List<HuggingFaceModelSearchResult> = withContext(Dispatchers.IO) {
-        val results = mutableListOf<HuggingFaceModelSearchResult>()
+    suspend fun searchHuggingFaceHub(
+        query: String,
+        formatFilter: String = "ALL",
+        sortBy: String = "downloads"
+    ): List<HuggingFaceModelSearchResult> = withContext(Dispatchers.IO) {
+        val merged = LinkedHashMap<String, HuggingFaceModelSearchResult>()
         try {
-            val encodedQuery = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+            val trimmedQuery = query.trim()
+            val searchParam = if (trimmedQuery.isNotBlank()) {
+                "search=${java.net.URLEncoder.encode(trimmedQuery, "UTF-8")}&"
+            } else ""
+            val tags = when (formatFilter.uppercase()) {
+                "GGUF" -> listOf("gguf")
+                "LITERT" -> listOf("litert-lm")
+                else -> listOf("gguf", "litert-lm")
+            }
+            val apiSort = when (sortBy.lowercase()) {
+                "likes" -> "likes"
+                "recent", "lastmodified" -> "lastModified"
+                else -> "downloads"
+            }
             val hitLists = kotlinx.coroutines.coroutineScope {
-                listOf("gguf", "litert-lm").map { format ->
+                tags.map { format ->
                     async(Dispatchers.IO) {
-                        val endpoint = "https://huggingface.co/api/models?search=$encodedQuery&filter=$format&limit=14&full=true"
+                        val endpoint = "https://huggingface.co/api/models?${searchParam}filter=$format&sort=$apiSort&direction=-1&limit=18&full=true"
                         val jsonText = fetchHttpString(endpoint)
-                        runCatching { JSONArray(jsonText ?: "[]") }.getOrDefault(JSONArray())
+                        format to runCatching { JSONArray(jsonText ?: "[]") }.getOrDefault(JSONArray())
                     }
                 }.awaitAll()
             }
-            val items = hitLists.flatMap { array -> (0 until array.length()).mapNotNull(array::optJSONObject) }
 
-            for (item in items) {
-                val repoId = item.optString("id", "")
-                if (repoId.isBlank()) continue
+            for ((queryTag, array) in hitLists) {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val repoId = item.optString("id", "")
+                    if (repoId.isBlank()) continue
 
-                val author = if (repoId.contains("/")) repoId.substringBefore("/") else "community"
-                val modelName = if (repoId.contains("/")) repoId.substringAfter("/") else repoId
-                val downloads = item.optInt("downloads", 0)
-                val likes = item.optInt("likes", 0)
-                val lastModified = item.optString("lastModified", "Recently")
-                val pipelineTag = item.optString("pipeline_tag", "text-generation")
+                    val author = if (repoId.contains("/")) repoId.substringBefore("/") else "community"
+                    val modelName = if (repoId.contains("/")) repoId.substringAfter("/") else repoId
+                    val downloads = item.optInt("downloads", 0)
+                    val likes = item.optInt("likes", 0)
+                    val lastModified = item.optString("lastModified", "").take(10).ifBlank { "Recent" }
+                    val pipelineTag = item.optString("pipeline_tag", "text-generation")
 
-                // Count GGUF siblings if available
-                var ggufCount = 0
-                val siblings = item.optJSONArray("siblings")
-                if (siblings != null) {
-                    for (j in 0 until siblings.length()) {
-                        val sib = siblings.optJSONObject(j)
-                        val rfilename = sib?.optString("rfilename", "") ?: ""
-                        if (rfilename.endsWith(".gguf", true) || rfilename.endsWith(".litertlm", true)) {
-                            ggufCount++
+                    var supportedCount = 0
+                    val detectedFormats = LinkedHashSet<String>()
+                    detectedFormats.add(if (queryTag == "litert-lm") "LiteRT-LM" else "GGUF")
+                    val siblings = item.optJSONArray("siblings")
+                    if (siblings != null) {
+                        for (j in 0 until siblings.length()) {
+                            val rfilename = siblings.optJSONObject(j)?.optString("rfilename", "").orEmpty()
+                            if (rfilename.endsWith(".gguf", true) && !rfilename.contains("mmproj", true)) {
+                                supportedCount++
+                                detectedFormats.add("GGUF")
+                            } else if (rfilename.endsWith(".litertlm", true)) {
+                                supportedCount++
+                                detectedFormats.add("LiteRT-LM")
+                            }
                         }
                     }
-                }
 
-                results.add(
-                    HuggingFaceModelSearchResult(
+                    val existing = merged[repoId]
+                    val nextCount = maxOf(existing?.ggufFileCount ?: 0, if (supportedCount > 0) supportedCount else 1)
+                    merged[repoId] = HuggingFaceModelSearchResult(
                         repoId = repoId,
                         author = author,
                         modelName = modelName,
-                        downloads = downloads,
-                        likes = likes,
-                        lastModified = lastModified.take(10),
+                        downloads = maxOf(existing?.downloads ?: 0, downloads),
+                        likes = maxOf(existing?.likes ?: 0, likes),
+                        lastModified = lastModified,
                         pipelineTag = pipelineTag,
-                        ggufFileCount = if (ggufCount > 0) ggufCount else 1
+                        ggufFileCount = nextCount,
+                        formats = (existing?.formats.orEmpty() + detectedFormats)
                     )
-                )
+                }
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             Log.e(TAG, "Failed to search Hugging Face Hub: ${e.message}", e)
         }
-        results.distinctBy { it.repoId }.sortedByDescending { it.downloads }.take(24)
+        val list = merged.values.toList()
+        when (sortBy.lowercase()) {
+            "likes" -> list.sortedByDescending { it.likes }
+            "recent", "lastmodified" -> list.sortedByDescending { it.lastModified }
+            else -> list.sortedByDescending { it.downloads }
+        }.take(28)
     }
 
     /**

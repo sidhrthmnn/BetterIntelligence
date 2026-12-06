@@ -65,6 +65,14 @@ private fun SettingsRow(title: String, subtitle: String, icon: ImageVector, onCl
 fun SettingsScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
     val models by viewModel.allModels.collectAsState()
+    val cloudSettings by viewModel.cloudSettings.collectAsState()
+    val activeCloud = cloudSettings.activeCloudOrNull()
+    val configuredCount = cloudSettings.configuredProviders().size
+    val cloudSubtitle = when {
+        activeCloud != null -> "Active: ${activeCloud.first.provider.shortName} · ${activeCloud.second}"
+        configuredCount > 0 -> "$configuredCount ${if (configuredCount == 1) "provider" else "providers"} configured"
+        else -> "OpenAI, Claude, Gemini, Grok & more"
+    }
     var assignments by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -85,8 +93,8 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
                     assignments = true
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
-                SettingsRow("Web search", "Search permission and providers", Icons.Default.Public) {
-                    viewModel.selectTab(AppTab.WEB)
+                SettingsRow("Cloud API keys", cloudSubtitle, Icons.Default.Cloud) {
+                    viewModel.selectTab(AppTab.CLOUD_APIS)
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 62.dp))
                 SettingsRow("Memory", "Personalisation and saved notes", Icons.Default.Bookmark) {
@@ -211,9 +219,9 @@ private data class ThemePreviewOption(
 fun AppearanceScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
     val options = listOf(
-        ThemePreviewOption("LIGHT", "Light", "Warm paper canvas and crisp charcoal ink", Color(0xFFFAF9F7), Color(0xFFFFFFFF), Color(0xFF6D4CE6)),
-        ThemePreviewOption("DARK", "Dark", "Muted obsidian surfaces for comfortable reading", Color(0xFF0E0E12), Color(0xFF15151B), Color(0xFFA98BFF)),
-        ThemePreviewOption("AMOLED", "AMOLED", "Pure black canvas for OLED power efficiency", Color(0xFF000000), Color(0xFF0A0A0E), Color(0xFFA98BFF)),
+        ThemePreviewOption("LIGHT", "Light", "Porcelain canvas with crisp deep teal ink", Color(0xFFF7FAFA), Color(0xFFFFFFFF), Color(0xFF0D9488)),
+        ThemePreviewOption("DARK", "Dark", "Deep obsidian surfaces with luminous teal accents", Color(0xFF0B0F14), Color(0xFF141C24), Color(0xFF2DD4BF)),
+        ThemePreviewOption("AMOLED", "AMOLED", "True pitch-black OLED canvas with luminous teal", Color(0xFF000000), Color(0xFF0E141B), Color(0xFF2DD4BF)),
     )
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -290,14 +298,14 @@ fun PrivacyScreen() {
     ) {
         item {
             ScreenCard {
-                StatusPill("100% on-device inference", StatusTone.SUCCESS, leadingDot = true)
-                Text("Your AI stays on your device", style = MaterialTheme.typography.titleMedium)
+                StatusPill("Private by design", StatusTone.SUCCESS, leadingDot = true)
+                Text("Local or your own Cloud API", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Models run locally. Connected apps send only the requests you allow. There is no automatic cloud inference fallback.",
+                    "Local models run 100% offline on this phone. If you configure and select a cloud API key, requests are sent directly to that provider using encrypted on-device credentials.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "App access and memory sharing have separate permissions.",
+                    "Connected apps only see the permissions and memory scopes you grant.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -305,13 +313,13 @@ fun PrivacyScreen() {
         }
         item {
             ScreenCard {
-                Text("Internet and backups", style = MaterialTheme.typography.titleMedium)
+                Text("Keys, search & backups", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "BI needs internet to download models. If you allow web search, it sends public search terms. Connected-app requests and file analysis stay on this device.",
+                    "Frontier API keys are encrypted with Android Keystore hardware-backed keys in noBackupFilesDir. Native web search runs only on cloud models when enabled.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Android backup follows your system settings. Downloaded models and device-specific setup data are excluded.",
+                    "Downloaded model weights, credentials and device calibration profiles are excluded from Android cloud backups.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

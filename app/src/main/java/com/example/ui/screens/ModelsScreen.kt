@@ -13,9 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -55,8 +56,10 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     val terms by viewModel.licenseModel.collectAsState()
     val verifying by viewModel.verifyingModelId.collectAsState()
     val deletingId by viewModel.deletingModelId.collectAsState()
+    val cloudSettings by viewModel.cloudSettings.collectAsState()
+    val activeCloud = cloudSettings.activeCloudOrNull()
     val context = LocalContext.current
-    var capability by rememberSaveable { mutableStateOf(ModelPresentation.ALL) }
+
     var source by rememberSaveable { mutableStateOf("my_models") }
     var installedQuery by rememberSaveable { mutableStateOf("") }
     var detailsId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -85,30 +88,33 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
         val started = runningIds.filterNot { it in recentTransfers }
         recentTransfers = (started + recentTransfers).take(16)
         val newlyRunning = runningIds.any { it !in previousRunning.orEmpty() }
-        if (newlyRunning && revealFrom == source) {
-            if (source == "downloads") listState.scrollToItem(0)
-            showSource("downloads")
+        if (newlyRunning && revealFrom == source && source == "hub") {
+            showSource("my_models")
         }
         previousRunning = runningIds
     }
-    LaunchedEffect(source) { listState.scrollToItem(0) }
+    LaunchedEffect(source) {
+        listState.scrollToItem(0)
+        if (source == "hub") viewModel.loadTrendingHuggingFaceIfNeeded()
+    }
 
     val loadProfile = hardware?.let { profile ->
         val available = (profile.availableRamMb + viewModel.releasableGpuWeightsMb()).coerceAtMost(profile.totalRamMb)
         profile.copy(availableRamMb = available, safeModelRamLimitMb = ModelMemoryPlanner.budget(profile.totalRamMb, available))
     }
     val installed = models.filter { it.isInstalled }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-    val library = models.filter { ModelLibrary.visibleInLibrary(it) && !it.isInstalled && !ModelPresentation.hasTransfer(it) }
+    val biCatalog = models.filter { ModelLibrary.visibleInLibrary(it) && !ModelPresentation.hasTransfer(it) }
+        .sortedWith(compareBy<ModelEntity> { !it.isInstalled }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     val recommendations = ModelPresentation.recommendations(
-        library, loadProfile, generationParams.contextSize, resourcePolicy.maxMemoryMb
+        biCatalog.filter { !it.isInstalled }, loadProfile, generationParams.contextSize, resourcePolicy.maxMemoryMb
     )
     val transfers = ModelPresentation.transfers(models, recentTransfers)
     val visibleModels = when (source) {
-        "downloads" -> ModelPresentation.byRam(library.filter { ModelPresentation.matches(it, capability) }, generationParams.contextSize, capability)
-        "find" -> emptyList()
-        else -> installed.filter { it.name.contains(installedQuery.trim(), ignoreCase = true) }
+        "bi" -> biCatalog
+        "my_models" -> installed.filter { it.name.contains(installedQuery.trim(), ignoreCase = true) }
+        else -> emptyList()
     }
-    val loadedId = active?.id.takeIf { telemetry.isModelLoaded }
+    val loadedId = if (activeCloud == null && telemetry.isModelLoaded) active?.id else null
     val modelBusy = loading != null || deletingId != null || telemetry.isRunning
 
     fun openAssignments(model: ModelEntity? = null) {
@@ -127,13 +133,25 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-            val activeTabKey = if (source == "my_models") "my_models" else "downloads"
             SegmentedTabs(
-                items = listOf("my_models", "downloads"),
-                selected = activeTabKey,
-                label = { if (it == "my_models") "Downloaded" else "Download" },
+                items = listOf("my_models", "bi", "hub", "cloud"),
+                selected = source,
+                label = {
+                    when (it) {
+                        "my_models" -> "Local"
+                        "bi" -> "BI"
+                        "hub" -> "Hub"
+                        else -> "Cloud"
+                    }
+                },
                 onSelect = { showSource(it) },
-                badge = { key -> if (key == "downloads" && transferBadge > 0) transferBadge.toString() else null },
+                badge = { key ->
+                    when {
+                        key == "my_models" && transferBadge > 0 -> transferBadge.toString()
+                        key == "cloud" && activeCloud != null -> "ON"
+                        else -> null
+                    }
+                },
                 itemModifier = { key -> Modifier.testTag("model_source_$key") }
             )
         }
@@ -141,65 +159,67 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
         LazyColumn(
             Modifier.weight(1f).testTag("models_list"),
             state = listState,
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item("summary") {
-                ModelCollectionSummary(
-                    title = when (source) {
-                        "my_models" -> "On this device"
-                        "downloads" -> "Model catalog"
-                        else -> "Search Hugging Face"
-                    },
-                    storage = when (source) {
-                        "my_models" -> "${installed.size} installed · ${ModelPresentation.size(installed.sumOf { it.fileSizeMb })} on device"
-                        else -> hardware?.let { "${ModelPresentation.size((it.internalStorageFreeGb * 1024).toLong())} storage free" }
-                    },
-                    memory = hardware?.let { "${ModelPresentation.size(it.availableRamMb)} RAM free" },
-                    totalRamMb = hardware?.totalRamMb,
-                    availableRamMb = hardware?.availableRamMb,
-                    onImport = if (source == "my_models") ({ picker.launch(arrayOf("*/*")) }) else null
-                )
+            if (source in setOf("my_models", "bi", "hub")) {
+                item("summary") {
+                    ModelCollectionSummary(
+                        title = when (source) {
+                            "my_models" -> "On this device"
+                            "bi" -> "BI One Library"
+                            else -> "Hugging Face Hub"
+                        },
+                        storage = when (source) {
+                            "my_models" -> "${installed.size} installed · ${ModelPresentation.size(installed.sumOf { it.fileSizeMb })} used"
+                            else -> hardware?.let { "${ModelPresentation.size((it.internalStorageFreeGb * 1024).toLong())} storage free" }
+                        },
+                        memory = hardware?.let { "${ModelPresentation.size(it.availableRamMb)} RAM free" },
+                        totalRamMb = hardware?.totalRamMb,
+                        availableRamMb = hardware?.availableRamMb,
+                        onImport = if (source == "my_models") ({ picker.launch(arrayOf("*/*")) }) else null
+                    )
+                }
             }
 
             when (source) {
-                "my_models" -> item("installed_controls") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (installed.isNotEmpty()) {
-                            OutlinedButton(
-                                onClick = { openAssignments() },
-                                modifier = Modifier.fillMaxWidth().testTag("model_assignments"),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("AI assignments")
-                            }
-                        }
-                        if (installed.size >= 4 || installedQuery.isNotBlank()) {
-                            OutlinedTextField(
-                                value = installedQuery,
-                                onValueChange = { installedQuery = it },
-                                placeholder = { Text("Search installed models") },
-                                singleLine = true,
-                                leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
-                                trailingIcon = {
-                                    if (installedQuery.isNotBlank()) {
-                                        IconButton(onClick = { installedQuery = "" }) {
-                                            Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
+                "my_models" -> {
+                    if (activeCloud != null) {
+                        item("active_cloud_banner") {
+                            ScreenCard {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
+                                        Column {
+                                            Text(
+                                                "Cloud active · ${activeCloud.first.provider.shortName}",
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                            Text(
+                                                "${activeCloud.second} is answering Chat & Connected apps. Tap Use on a local model to switch back.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("search_installed_models")
-                            )
+                                    TextButton(onClick = { viewModel.selectLocalMode() }) {
+                                        Text("Use Local")
+                                    }
+                                }
+                            }
                         }
                     }
-                }
 
-                "downloads" -> {
-                    item("download_approvals") { DownloadRequests(viewModel, models) }
+                    item("download_approvals_local") { DownloadRequests(viewModel, models) }
+
                     if (transfers.isNotEmpty()) {
                         item("queue") { SectionLabel("Download activity") }
                         items(transfers, key = { "transfer_${it.id}" }) { model ->
@@ -214,91 +234,173 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                             )
                         }
                     }
-                    item("catalog_controls") {
+
+                    item("installed_controls") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { showSource("find") },
-                                modifier = Modifier.fillMaxWidth().testTag("model_source_find"),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Icon(Icons.Default.Search, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Search Hugging Face")
+                            if (installed.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { openAssignments() },
+                                    modifier = Modifier.fillMaxWidth().testTag("model_assignments"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("AI assignments")
+                                }
                             }
-                            CapabilityFilters(
-                                capability,
-                                listOf(ModelPresentation.ALL, "Text", "Vision", "Voice", "Audio", "Embeddings")
-                                    .filter { filter -> filter == ModelPresentation.ALL || library.any { ModelPresentation.matches(it, filter) } }
-                            ) {
-                                capability = it
+                            if (installed.size >= 4 || installedQuery.isNotBlank()) {
+                                OutlinedTextField(
+                                    value = installedQuery,
+                                    onValueChange = { installedQuery = it },
+                                    placeholder = { Text("Search installed models") },
+                                    singleLine = true,
+                                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                                    trailingIcon = {
+                                        if (installedQuery.isNotBlank()) {
+                                            IconButton(onClick = { installedQuery = "" }) {
+                                                Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("search_installed_models")
+                                )
                             }
                         }
                     }
                 }
 
-                "find" -> item("hub") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(
-                            onClick = { showSource("downloads") },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Back to models")
-                        }
-                        val query by viewModel.hfSearchQuery.collectAsState()
-                        val results by viewModel.hfSearchResults.collectAsState()
-                        val searching by viewModel.isHfSearching.collectAsState()
-                        val repo by viewModel.selectedHfRepo.collectAsState()
-                        val files by viewModel.hfRepoGgufFiles.collectAsState()
-                        val loadingFiles by viewModel.isLoadingRepoFiles.collectAsState()
-                        HuggingFaceDiscoveryCard(
-                            query, results, searching, repo, files, loadingFiles,
-                            { viewModel.setHfSearchQuery(it) }, { viewModel.searchHuggingFace(it) },
-                            { viewModel.selectHfRepo(it) }, { viewModel.clearHfRepoSelection() },
-                            { id, file -> revealFrom = source; viewModel.addAndDownloadHfModel(id, file) },
-                            initiallyExpanded = true, availableRamMb = loadProfile?.safeModelRamLimitMb
-                        )
+                "bi" -> {
+                    item("bi_intro") {
+                        SectionLabel("Flagship BI models")
                     }
+                    item("download_approvals_bi") { DownloadRequests(viewModel, models) }
                 }
-            }
 
-            if (visibleModels.isEmpty() && source != "find") item("empty") {
-                ScreenCard {
-                    Icon(Icons.Default.Inventory2, null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        when {
-                            source == "downloads" -> "No more models for this filter"
-                            installedQuery.isNotBlank() -> "No matching installed models"
-                            else -> "No models installed"
+                "hub" -> item("hub") {
+                    val query by viewModel.hfSearchQuery.collectAsState()
+                    val results by viewModel.hfSearchResults.collectAsState()
+                    val searching by viewModel.isHfSearching.collectAsState()
+                    val repo by viewModel.selectedHfRepo.collectAsState()
+                    val files by viewModel.hfRepoGgufFiles.collectAsState()
+                    val loadingFiles by viewModel.isLoadingRepoFiles.collectAsState()
+                    val formatFilter by viewModel.hfFormatFilter.collectAsState()
+                    val sortBy by viewModel.hfSortBy.collectAsState()
+                    HuggingFaceDiscoveryCard(
+                        searchQuery = query,
+                        searchResults = results,
+                        isSearching = searching,
+                        selectedRepoId = repo,
+                        repoGgufFiles = files,
+                        isLoadingFiles = loadingFiles,
+                        onSearchQueryChange = { viewModel.setHfSearchQuery(it) },
+                        onSearch = { viewModel.searchHuggingFace(it) },
+                        onSelectRepo = { viewModel.selectHfRepo(it) },
+                        onClearRepoSelection = { viewModel.clearHfRepoSelection() },
+                        onDownloadGgufFile = { id, file ->
+                            revealFrom = source
+                            viewModel.addAndDownloadHfModel(id, file)
                         },
-                        style = MaterialTheme.typography.titleMedium
+                        initiallyExpanded = true,
+                        availableRamMb = loadProfile?.safeModelRamLimitMb,
+                        formatFilter = formatFilter,
+                        sortBy = sortBy,
+                        onFormatFilterChange = { viewModel.setHfFormatFilter(it) },
+                        onSortByChange = { viewModel.setHfSortBy(it) },
+                        installedFilenames = installed.map { it.filename }.toSet()
                     )
-                    if (source == "my_models" && installedQuery.isBlank()) {
+                }
+
+                "cloud" -> item("cloud_tab") {
+                    CloudModelsScreen(viewModel = viewModel, embedded = true)
+                }
+            }
+
+            if (visibleModels.isEmpty() && source in setOf("my_models", "bi")) {
+                item("empty") {
+                    ScreenCard {
+                        Icon(Icons.Default.Inventory2, null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            "Use Download to find a model, or import a file.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
+                            when {
+                                source == "bi" -> "BI models unavailable"
+                                installedQuery.isNotBlank() -> "No matching installed models"
+                                else -> "No local models installed"
+                            },
+                            style = MaterialTheme.typography.titleMedium
                         )
+                        if (source == "my_models" && installedQuery.isBlank()) {
+                            Text(
+                                "Download BI One from the BI tab, browse open models in Hub, or import a GGUF/LiteRT-LM file.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
                 }
             }
 
-            items(visibleModels, key = { it.id }) { model ->
-                val filter = capability.takeIf { source == "downloads" } ?: ModelPresentation.ALL
+            items(visibleModels, key = { "${source}_${it.id}" }) { model ->
                 ModelCollectionCard(
-                    model, false, loadedId == model.id, loading == model.id, modelBusy,
-                    loadProfile, generationParams.contextSize, filter, hardware?.let { ModelLibrary.canDownload(model, it) } ?: true,
-                    primaryId == model.id, fallbackId == model.id, ModelPresentation.assignments(model, settings),
-                    downloadErrors[model.id], details = { detailsId = model.id }, assign = { openAssignments(model) },
+                    model = model,
+                    inDownloads = source == "bi",
+                    loaded = loadedId == model.id,
+                    loading = loading == model.id,
+                    busy = modelBusy,
+                    profile = loadProfile,
+                    contextSize = generationParams.contextSize,
+                    filter = ModelPresentation.ALL,
+                    canDownload = hardware?.let { ModelLibrary.canDownload(model, it) } ?: true,
+                    defaultText = primaryId == model.id,
+                    textFallback = fallbackId == model.id,
+                    assignments = ModelPresentation.assignments(model, settings),
+                    error = downloadErrors[model.id],
+                    details = { detailsId = model.id },
+                    assign = { openAssignments(model) },
                     use = { viewModel.switchModel(model) },
                     download = {
-                        if (ModelPresentation.transferring(model)) showSource("downloads") else download(model)
+                        if (ModelPresentation.transferring(model)) showSource("my_models") else download(model)
                     },
-                    pause = { viewModel.cancelDownload(model.id) }, deletePartial = { partialDelete = model },
-                    recommendedFor = recommendations[model.id].orEmpty(), memoryCapMb = resourcePolicy.maxMemoryMb
+                    pause = { viewModel.cancelDownload(model.id) },
+                    deletePartial = { partialDelete = model },
+                    recommendedFor = recommendations[model.id].orEmpty(),
+                    memoryCapMb = resourcePolicy.maxMemoryMb
                 )
+            }
+
+            if (source == "bi") {
+                item("bi_hub_shortcut") {
+                    ScreenCard {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.secondary)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Want Qwen, Llama, Gemma, or DeepSeek?", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Browse and download any GGUF or LiteRT-LM model directly in the Hub tab.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = { showSource("hub") },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("open_hub_from_bi_btn")
+                            ) {
+                                Text("Open Hub")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -341,7 +443,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                     )
                     val mediaLabels = TaskModels.capabilities(model).intersect(TaskModels.mediaTypes)
                     if (mediaLabels.isNotEmpty()) {
-                        Text("Choose Vision, Voice or Audio in Download to see RAM for that task.", style = MaterialTheme.typography.bodySmall)
+                        Text("RAM changes with image or voice workloads.", style = MaterialTheme.typography.bodySmall)
                     }
                     Text(
                         "RAM changes with context size and processor. GPU shares system memory.",

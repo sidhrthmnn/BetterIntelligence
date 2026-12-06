@@ -1,0 +1,360 @@
+package com.example.cloud
+
+import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.core.util.AtomicFile
+import com.example.grounding.GroundingPolicy
+import java.io.File
+import java.nio.ByteBuffer
+import java.security.KeyStore
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Stores frontier API keys encrypted with Android Keystore AES-256-GCM in [Context.getNoBackupFilesDir],
+ * keeping only non-secret model selections and URLs in [SharedPreferences].
+ */
+internal class CloudCredentialsStore private constructor(context: Context) {
+    private val appContext = context.applicationContext ?: context
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val secretFile = File(appContext.noBackupFilesDir, KEY_FILE_NAME)
+    private val lock = Any()
+    private val cachedKeys = mutableMapOf<CloudProviderId, String>()
+    private var loadedFromDisk = false
+
+    private val _state = MutableStateFlow(CloudSettingsState())
+    val state: StateFlow<CloudSettingsState> = _state.asStateFlow()
+
+    init {
+        synchronized(lock) {
+            ensureKeysLoadedLocked()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun validateBaseUrl(provider: CloudProviderId, rawUrl: String): String {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        if (trimmed.isEmpty()) {
+            require(!provider.requiresCustomUrl) { "Enter a public HTTPS base URL for ${provider.displayName}." }
+            return ""
+        }
+        val parsed = trimmed.toHttpUrlOrNull()
+        require(
+            parsed != null &&
+                GroundingPolicy.publicHttpsUrl(trimmed) &&
+                parsed.query == null &&
+                parsed.fragment == null &&
+                parsed.username.isEmpty() &&
+                parsed.password.isEmpty()
+        ) {
+            "Base URL must be a valid public HTTPS address without query strings or credentials."
+        }
+        return trimmed
+    }
+
+    fun saveProviderConfig(
+        provider: CloudProviderId,
+        apiKey: String?,
+        modelId: String,
+        customBaseUrl: String = providerState(provider).customBaseUrl
+    ) {
+        synchronized(lock) {
+            ensureKeysLoadedLocked()
+            val normalizedUrl = validateBaseUrl(provider, customBaseUrl)
+            val cleanModel = modelId.trim().ifBlank { provider.defaultModel }
+            val cleanKey = apiKey?.trim().orEmpty()
+            if (cleanKey.isNotEmpty()) {
+                require(cleanKey.length >= 6 && '\n' !in cleanKey && '\r' !in cleanKey) {
+                    "Enter a valid API key."
+                }
+                cachedKeys[provider] = cleanKey
+                persistKeysLocked()
+            }
+            prefs.edit()
+                .putString(prefModel(provider), cleanModel)
+                .putString(prefUrl(provider), normalizedUrl)
+                .apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun deleteApiKey(provider: CloudProviderId) {
+        synchronized(lock) {
+            ensureKeysLoadedLocked()
+            cachedKeys.remove(provider)
+            persistKeysLocked()
+            val editor = prefs.edit().remove(prefStatus(provider))
+            if (prefs.getString(PREF_ACTIVE_MODE, MODE_LOCAL) == MODE_CLOUD &&
+                CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null)) == provider
+            ) {
+                editor.putString(PREF_ACTIVE_MODE, MODE_LOCAL)
+                    .remove(PREF_ACTIVE_PROVIDER)
+                    .remove(PREF_ACTIVE_MODEL)
+            }
+            editor.apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun selectLocal() {
+        synchronized(lock) {
+            prefs.edit()
+                .putString(PREF_ACTIVE_MODE, MODE_LOCAL)
+                .remove(PREF_ACTIVE_PROVIDER)
+                .remove(PREF_ACTIVE_MODEL)
+                .apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun selectCloud(provider: CloudProviderId, modelId: String? = null) {
+        synchronized(lock) {
+            ensureKeysLoadedLocked()
+            val key = cachedKeys[provider]
+            check(!key.isNullOrBlank()) { "Add an API key for ${provider.displayName} first." }
+            val currentState = readProviderStateLocked(provider)
+            val chosenModel = modelId?.trim()?.takeIf { it.isNotBlank() }
+                ?: currentState.selectedModel.ifBlank { provider.defaultModel }
+            check(chosenModel.isNotBlank()) { "Choose or enter a model ID for ${provider.displayName}." }
+            check(currentState.effectiveBaseUrl.isNotBlank()) { "Configure a public HTTPS endpoint for ${provider.displayName} first." }
+            prefs.edit()
+                .putString(PREF_ACTIVE_MODE, MODE_CLOUD)
+                .putString(PREF_ACTIVE_PROVIDER, provider.name)
+                .putString(PREF_ACTIVE_MODEL, chosenModel)
+                .putString(prefModel(provider), chosenModel)
+                .apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun setCloudWebSearchDefault(enabled: Boolean) {
+        synchronized(lock) {
+            prefs.edit().putBoolean(PREF_WEB_SEARCH_DEFAULT, enabled).apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun updateFetchedModels(provider: CloudProviderId, models: List<String>) {
+        synchronized(lock) {
+            val clean = models.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(120)
+            prefs.edit().putString(prefFetched(provider), JSONArray(clean).toString()).apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun setProviderStatus(provider: CloudProviderId, status: String) {
+        synchronized(lock) {
+            prefs.edit().putString(prefStatus(provider), status.take(200)).apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun getApiKey(provider: CloudProviderId): String? = synchronized(lock) {
+        ensureKeysLoadedLocked()
+        cachedKeys[provider]
+    }
+
+    fun activeCloudConfig(): Triple<CloudProviderState, String, String>? = synchronized(lock) {
+        ensureKeysLoadedLocked()
+        val (providerState, modelId) = _state.value.activeCloudOrNull() ?: return null
+        val key = cachedKeys[providerState.provider]?.takeIf { it.isNotBlank() } ?: return null
+        Triple(providerState, modelId, key)
+    }
+
+    fun clearAll() {
+        synchronized(lock) {
+            cachedKeys.clear()
+            loadedFromDisk = true
+            runCatching { AtomicFile(secretFile).delete() }
+            prefs.edit().clear().apply()
+            _state.value = readStateLocked()
+        }
+    }
+
+    private fun providerState(provider: CloudProviderId): CloudProviderState =
+        _state.value.providerState(provider)
+
+    private fun ensureKeysLoadedLocked() {
+        if (loadedFromDisk) return
+        cachedKeys.clear()
+        if (secretFile.exists()) {
+            runCatching {
+                val raw = AtomicFile(secretFile).readFully()
+                val jsonText = decrypt(raw)
+                val root = JSONObject(jsonText)
+                val keys = root.optJSONObject("keys") ?: JSONObject()
+                CloudProviderId.entries.forEach { provider ->
+                    val value = keys.optString(provider.name).trim()
+                    if (value.isNotEmpty()) cachedKeys[provider] = value
+                }
+            }
+        }
+        loadedFromDisk = true
+    }
+
+    private fun persistKeysLocked() {
+        val root = JSONObject()
+        val keys = JSONObject()
+        cachedKeys.forEach { (provider, key) -> keys.put(provider.name, key) }
+        root.put("keys", keys)
+        val encrypted = encrypt(root.toString().toByteArray(Charsets.UTF_8))
+        secretFile.parentFile?.mkdirs()
+        val atomic = AtomicFile(secretFile)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(encrypted)
+            atomic.finishWrite(stream)
+        } catch (t: Throwable) {
+            atomic.failWrite(stream)
+            throw t
+        }
+    }
+
+    private fun readProviderStateLocked(provider: CloudProviderId): CloudProviderState {
+        val fetchedJson = prefs.getString(prefFetched(provider), null)
+        val fetched = runCatching {
+            val arr = JSONArray(fetchedJson ?: "[]")
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        }.getOrDefault(emptyList())
+        return CloudProviderState(
+            provider = provider,
+            hasApiKey = !cachedKeys[provider].isNullOrBlank(),
+            selectedModel = prefs.getString(prefModel(provider), null)?.takeIf { it.isNotBlank() } ?: provider.defaultModel,
+            customBaseUrl = prefs.getString(prefUrl(provider), "").orEmpty(),
+            fetchedModels = fetched,
+            lastStatus = prefs.getString(prefStatus(provider), "").orEmpty()
+        )
+    }
+
+    private fun readStateLocked(): CloudSettingsState {
+        val providers = CloudProviderId.entries.associateWith { readProviderStateLocked(it) }
+        val mode = prefs.getString(PREF_ACTIVE_MODE, MODE_LOCAL)
+        val provider = CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null))
+        val activeModel = prefs.getString(PREF_ACTIVE_MODEL, "").orEmpty()
+        val activeSelection = if (mode == MODE_CLOUD && provider != null) {
+            val pState = providers[provider]
+            val resolvedModel = activeModel.ifBlank { pState?.selectedModel.orEmpty() }
+            if (pState != null && pState.hasApiKey && resolvedModel.isNotBlank() && pState.effectiveBaseUrl.isNotBlank()) {
+                ActiveModelSelection.Cloud(provider, resolvedModel)
+            } else {
+                ActiveModelSelection.Local
+            }
+        } else {
+            ActiveModelSelection.Local
+        }
+        return CloudSettingsState(
+            activeSelection = activeSelection,
+            providers = providers,
+            cloudWebSearchDefault = prefs.getBoolean(PREF_WEB_SEARCH_DEFAULT, true)
+        )
+    }
+
+    private fun getOrCreateCipherKey(): SecretKey {
+        return try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            (ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey) ?: run {
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                val spec = KeyGenParameterSpec.Builder(
+                    KEYSTORE_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                generator.init(spec)
+                generator.generateKey()
+            }
+        } catch (t: Throwable) {
+            if (!isRobolectricRuntime()) throw t
+            robolectricTestKey(appContext)
+        }
+    }
+
+    private fun encrypt(plaintext: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORM)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateCipherKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plaintext)
+        return ByteBuffer.allocate(2 + iv.size + encrypted.size)
+            .put(BLOB_VERSION)
+            .put(iv.size.toByte())
+            .put(iv)
+            .put(encrypted)
+            .array()
+    }
+
+    private fun decrypt(payload: ByteArray): String {
+        require(payload.size >= 15 && payload[0] == BLOB_VERSION) { "Corrupt credentials store." }
+        val ivLen = payload[1].toInt() and 0xFF
+        require(ivLen in 12..32 && payload.size > 2 + ivLen) { "Invalid IV length." }
+        val iv = payload.copyOfRange(2, 2 + ivLen)
+        val ciphertext = payload.copyOfRange(2 + ivLen, payload.size)
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORM)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateCipherKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }
+
+    private fun prefModel(p: CloudProviderId) = "model_${p.name}"
+    private fun prefUrl(p: CloudProviderId) = "url_${p.name}"
+    private fun prefFetched(p: CloudProviderId) = "fetched_${p.name}"
+    private fun prefStatus(p: CloudProviderId) = "status_${p.name}"
+
+    companion object {
+        private const val PREFS_NAME = "bi_cloud_settings"
+        private const val KEY_FILE_NAME = "cloud_credentials_v1.bin"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEYSTORE_ALIAS = "bi_cloud_api_keys_v1"
+        private const val AES_GCM_TRANSFORM = "AES/GCM/NoPadding"
+        private const val BLOB_VERSION: Byte = 1
+        private const val MODE_LOCAL = "LOCAL"
+        private const val MODE_CLOUD = "CLOUD"
+        private const val PREF_ACTIVE_MODE = "active_mode"
+        private const val PREF_ACTIVE_PROVIDER = "active_provider"
+        private const val PREF_ACTIVE_MODEL = "active_model"
+        private const val PREF_WEB_SEARCH_DEFAULT = "cloud_web_search_default"
+
+        @Volatile
+        private var instance: CloudCredentialsStore? = null
+        @Volatile
+        private var instanceAppContext: Context? = null
+
+        fun get(context: Context): CloudCredentialsStore {
+            val app = context.applicationContext ?: context
+            val existing = instance
+            if (existing != null && instanceAppContext === app) return existing
+            return synchronized(this) {
+                val doubleCheck = instance
+                if (doubleCheck != null && instanceAppContext === app) {
+                    doubleCheck
+                } else {
+                    CloudCredentialsStore(app).also {
+                        instance = it
+                        instanceAppContext = app
+                    }
+                }
+            }
+        }
+
+        private fun isRobolectricRuntime(): Boolean =
+            "robolectric".equals(Build.FINGERPRINT, ignoreCase = true)
+
+        private fun robolectricTestKey(appContext: Context): SecretKey {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("bi-robolectric-test-keystore:${appContext.packageName}".toByteArray())
+            return SecretKeySpec(digest, "AES")
+        }
+    }
+}

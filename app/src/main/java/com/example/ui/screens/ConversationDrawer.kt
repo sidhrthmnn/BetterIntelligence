@@ -29,6 +29,8 @@ internal fun ConversationDrawer(chat: ChatViewModel, selected: AppTab, navigate:
     val state by chat.composer.collectAsState()
     val conversations by chat.conversations.collectAsState()
     val matches by chat.conversationMatches.collectAsState()
+    val cloudSettings by chat.cloudSettings.collectAsState()
+    val activeCloud = cloudSettings.activeCloudOrNull()
     var query by rememberSaveable { mutableStateOf("") }
     var rename by remember { mutableStateOf<ConversationEntity?>(null) }
     var delete by remember { mutableStateOf<ConversationEntity?>(null) }
@@ -46,7 +48,15 @@ internal fun ConversationDrawer(chat: ChatViewModel, selected: AppTab, navigate:
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Better Intelligence", style = MaterialTheme.typography.titleLarge)
-                    Text("On-device workspace", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        activeCloud?.let { "Cloud · ${it.first.provider.shortName} · ${it.second}" }
+                            ?: "On-device workspace",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (activeCloud != null) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Button(
                     onClick = { chat.open(); navigate(AppTab.CHAT) },

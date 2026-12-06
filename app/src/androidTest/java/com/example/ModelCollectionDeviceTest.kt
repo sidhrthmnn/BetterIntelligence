@@ -26,13 +26,13 @@ class ModelCollectionDeviceTest {
         val installed = models.filter { it.isInstalled }
         assertTrue(installed.size >= 2)
         val one = installed.first()
-        val available = models.first { !it.isInstalled && it.filename.startsWith("qwen3_0.6b") }
+        val available = models.first { !it.isInstalled && com.example.engine.ModelLibrary.visibleInLibrary(it) }
         compose.onNodeWithTag("model_source_my_models").performClick().assertIsSelected()
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("model_card_${one.id}"))
         compose.onNodeWithTag("model_card_${one.id}").assertIsDisplayed()
         compose.onNodeWithTag("model_card_${available.id}").assertDoesNotExist()
         compose.onNodeWithTag("model_source_library").assertDoesNotExist()
-        compose.onNodeWithTag("model_source_downloads").performClick().assertIsSelected()
+        compose.onNodeWithTag("model_source_bi").performClick().assertIsSelected()
         compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("model_card_${available.id}"))
         compose.onNodeWithTag("model_card_${available.id}").assertIsDisplayed()
         compose.onNodeWithTag("nav_open").performClick()

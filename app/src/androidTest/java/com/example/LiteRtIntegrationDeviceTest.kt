@@ -63,14 +63,6 @@ class LiteRtIntegrationDeviceTest {
             assertEquals("102", small.trim())
             assertEquals("The verified E2B export needs a 1K CPU allocation even for a 512 request",
                 1024, engine.allocatedLiteRtContext)
-            if (offline) {
-                val coordinator = com.example.grounding.GroundingCoordinator(mapOf(
-                    com.example.grounding.SearchProviderId.WEB to com.example.grounding.PublicWebResearch()))
-                val result = coordinator.retrieve("Moon", true, com.example.grounding.GroundingMode.ON,
-                    com.example.grounding.SearchProviderId.WEB)
-                assertEquals("SEARCH_FAILED", result.status)
-                assertTrue(result.sources.isEmpty())
-            }
             assertEquals("CPU", engine.telemetry.value.activeBackend)
             assertEquals(0, engine.telemetry.value.activeGpuLayers)
             assertEquals(model.name, engine.activeModelName)

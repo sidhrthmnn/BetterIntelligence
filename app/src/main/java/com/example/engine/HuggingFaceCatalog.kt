@@ -50,4 +50,24 @@ object HuggingFaceCatalog {
             .replace(Regex("[^A-Za-z0-9._-]"), "_").take(150)
         return "hf-$key-$base.${filename.substringAfterLast('.').lowercase()}"
     }
+
+    fun recommendBestFile(files: List<HuggingFaceGgufFile>, availableRamMb: Long): HuggingFaceGgufFile? {
+        if (files.isEmpty()) return null
+        val budget = availableRamMb.takeIf { it > 0L } ?: 4096L
+        val fitting = files.filter { it.recommendedRamMb <= budget }
+        if (fitting.isEmpty()) return files.minByOrNull { it.sizeBytes }
+        fun quantRank(q: String): Int = when (q.uppercase()) {
+            "Q4_K_M", "INT4" -> 6
+            "Q4_K_S", "Q4_0", "IQ4_XS" -> 5
+            "Q5_K_M", "Q5_K_S" -> 4
+            "Q3_K_M", "Q3_K_L" -> 3
+            "Q6_K", "Q8_0", "INT8" -> 2
+            else -> 1
+        }
+        val targetRam = budget * 0.65
+        return fitting.sortedWith(
+            compareByDescending<HuggingFaceGgufFile> { quantRank(it.quantization) }
+                .thenBy { kotlin.math.abs(it.recommendedRamMb - targetRam) }
+        ).firstOrNull()
+    }
 }

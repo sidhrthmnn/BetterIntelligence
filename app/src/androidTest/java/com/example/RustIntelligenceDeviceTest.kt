@@ -8,7 +8,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.data.*
 import com.example.engine.*
-import com.example.grounding.*
 import com.example.rustcore.*
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -82,25 +81,6 @@ class RustIntelligenceDeviceTest {
         } finally { RustModelPolicy.reset(primary); RustModelPolicy.reset(fallback) }
     }
 
-    @Test fun rustAndLegacyAgreeAcrossRoutingCorpusAndPoliteTasks() {
-        val before = RustIntelligence.diagnostics().getLong("calls")
-        val corpus = InstrumentationRegistry.getInstrumentation().context.assets.open("answer-routing-corpus.tsv").bufferedReader().use { it.readLines() }
-            .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t', limit = 3).last() }
-        val cases = corpus + listOf("Could you write a poem about today's news?", "Can you explain recursion?", "Who are you?", "Thanks",
-            "Please translate this: current weather", "Do not search. Who plays Doom?", "My project password is secret=example123456789")
-        for (q in cases) {
-            RustIntelligence.forceLegacyForTest = true
-            val legacy = AnswerRoutingPolicy.decide(q)
-            RustIntelligence.forceLegacyForTest = false
-            val native = AnswerRoutingPolicy.decide(q)
-            assertEquals(q, legacy.path, native.path); assertEquals(q, legacy.privacyBlocked, native.privacyBlocked)
-            assertEquals(q, legacy.question, native.question)
-        }
-        assertTrue(RustIntelligence.diagnostics().getLong("calls") > before)
-        assertEquals(AnswerPath.LOCAL, AnswerRoutingPolicy.decide("Could you write a poem about today's news?").path)
-        assertEquals(AnswerPath.WEB_GROUNDED, AnswerRoutingPolicy.decide("What is the latest Android release?").path)
-    }
-
     @Test fun contextSelectionHasLegacyParityForUnicodeBudgetsAnchorsAndCorrections() {
         val summary = ConversationContext.summaryHeader + "\n" + (0..20).joinToString("\n") {
             if (it == 0) "User said: \"My project is Orion 🌈.\"" else "User said: \"Decision $it: use violet, preserve café context.\""
@@ -111,26 +91,6 @@ class RustIntelligenceDeviceTest {
             RustIntelligence.forceLegacyForTest = false
             assertEquals("$budget / $q", legacy, ConversationContext.summaryWithinBudget(summary, budget, q))
         }
-    }
-
-    @Test fun focusedHtmlAndCitationsKeepLegacyParityAndRejectPublisherControls() {
-        val q = "Compare Orion and Nova memory requirements"
-        val html = "<title>Orion and Nova memory</title><main><h1>Orion and Nova memory</h1><nav>irrelevant navigation</nav>" +
-            (1..40).joinToString("") { "<p>Unrelated archive entry $it about gardening, rooms and flowers.</p>" } +
-            "<h2>Orion</h2><p>Orion requires 4 GB of shared memory only on the tested device.</p>" +
-            "<h2>Nova</h2><p>Nova requires 6 GB of shared memory only with the vendor runtime.</p></main>"
-        val page = WebDocument("https://publisher.example/memory", html, "text/html")
-        RustIntelligence.forceLegacyForTest = true
-        val baseline = WebPageExtractor.article(page, 1, q)!!
-        RustIntelligence.forceLegacyForTest = false
-        val native = WebPageExtractor.article(page, 1, q)!!
-        assertEquals(baseline.excerpt, native.excerpt)
-        assertTrue(native.excerpt.contains("4 GB")); assertTrue(native.excerpt.contains("6 GB"))
-        val result = EvidenceAnswer.resolve("An unsupported definitive conclusion.", listOf(native), q)
-        assertTrue(result.text.contains("[1]")); assertFalse(result.text.contains("unsupported definitive"))
-        val denied = WebPageExtractor.article(WebDocument("https://publisher.example/blocked", "<title>Verify you are human</title><p>CAPTCHA</p>", "text/html"), 1, q)
-        assertNull(denied)
-        assertFalse(PublicWebDns.isPublic(java.net.InetAddress.getByName("127.0.0.1")))
     }
 
     @Test fun roomPersistenceMemoryDeletionAndConversationIsolationRemainCompatible(): Unit = runBlocking {
@@ -198,37 +158,10 @@ class RustIntelligenceDeviceTest {
         }
     }
 
-    private fun model(id: Long, name: String, mb: Long) = ModelEntity(id = id, name = name, filename = "fixture-$id.gguf",
+    private fun model(id: Long, name: String, mb: Long) = ModelEntity(
+        id = id, name = name, filename = "fixture-$id.gguf",
         architecture = "llama", quantization = "Q4_K_M", parameterCount = "0.1B", contextLength = 2048,
-        fileSizeMb = mb, ramRequiredMb = (mb + 512).toInt(), isInstalled = true, isActive = false, isCustom = true, description = "Synthetic policy fixture")
-
-    @Test fun measuredPolicyAndExtractionComparison() {
-        val html = "<title>Orion memory requirements</title><article><h1>Orion memory requirements</h1>" +
-            (0..100).joinToString("") { i -> "<h2>Section $i</h2><p>Orion requires ${4 + i % 3} GB of shared memory only with the tested runtime, with section $i describing its configuration.</p>" } + "</article>"
-        val page = WebDocument("https://publisher.example/orion", html, "text/html")
-        val rows = JSONArray()
-        var reference: String? = null
-        for (legacy in listOf(true, false, false, true)) {
-            RustIntelligence.forceLegacyForTest = legacy
-            repeat(4) { WebPageExtractor.article(page, 1, "Orion memory requirements") }
-            val samples = ArrayList<Long>()
-            repeat(20) {
-                val start = System.nanoTime()
-                val excerpt = WebPageExtractor.article(page, 1, "Orion memory requirements")!!.excerpt
-                samples += System.nanoTime() - start
-                if (reference == null) reference = excerpt else assertEquals(reference, excerpt)
-            }
-            samples.sort()
-            rows.put(JSONObject().put("mode", if (legacy) "LEGACY" else "RUST").put("samples", 20)
-                .put("medianExtractionMs", samples[10] / 1_000_000.0).put("maxExtractionMs", samples.last() / 1_000_000.0))
-        }
-        RustIntelligence.forceLegacyForTest = false
-        val bridge = ArrayList<Long>()
-        repeat(200) { val start = System.nanoTime(); request("info"); bridge += System.nanoTime() - start }
-        bridge.sort()
-        val memory = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
-        File(context.filesDir, "rust-policy-comparison.json").writeText(JSONObject().put("extraction", rows)
-            .put("bridgeInfoMedianMicros", bridge[100] / 1000.0).put("sampledProcessPssMb", memory.totalPss / 1024.0)
-            .put("scope", "Same-build internal LEGACY/RUST policies; native library resident in both modes. Synthetic 101-paragraph HTML, no HTTP or inference.").toString(2))
-    }
+        fileSizeMb = mb, ramRequiredMb = (mb + 512).toInt(), isInstalled = true, isActive = false,
+        isCustom = true, description = "Synthetic policy fixture"
+    )
 }

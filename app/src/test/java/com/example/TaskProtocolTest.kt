@@ -38,31 +38,30 @@ class TaskProtocolTest {
 
     @Test fun onlyPinnedPackageCanAdvertiseGemmaMedia() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val gemma = ModelLibrary.read(context).single { it.sha256Checksum == TaskModels.GEMMA_E2B }
+        val gemma = ModelLibrary.inferenceModel(context, "", TaskModels.GEMMA_E2B)!!
         assertTrue(TaskType.IMAGE_UNDERSTANDING in TaskModels.capabilities(gemma))
         assertEquals(TaskModels.text, TaskModels.capabilities(gemma.copy(sha256Checksum = "0".repeat(64))))
         assertFalse(TaskType.IMAGE_GENERATION in TaskModels.capabilities(gemma))
     }
 
-    @Test fun featuredMediaOffersTwoRamTiersAndDoesNotAdvertiseLfmAudio() {
+    @Test fun builtInLibraryShowsOnlyBiModelsWhileCalibratedMediaRetainsEstimates() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val all = ModelLibrary.read(context)
         val featured = all.filter(ModelLibrary::visibleInLibrary)
-        assertEquals(11, featured.size)
-        assertTrue(featured.count(ModelLibrary::isBiModel) == 2)
-        assertTrue(featured.any { it.filename == "Qwen3.5-2B-Q4_K_M.gguf" })
-        assertTrue(featured.any { it.filename == "LFM2.5-2.6B_int4.litertlm" })
-        assertTrue(featured.any { it.filename == "Qwen3.5-0.8B_int8.litertlm" })
-        val e2b = featured.single { it.sha256Checksum == TaskModels.GEMMA_E2B }
+        assertEquals(2, featured.size)
+        assertTrue(featured.all(ModelLibrary::isBiModel))
+
+        val e2b = ModelLibrary.inferenceModel(context, "", TaskModels.GEMMA_E2B)!!
         assertEquals(2100L, TaskModels.estimateMb(e2b, TaskType.AUDIO_TRANSCRIPTION))
         assertEquals(3000L, TaskModels.estimateMb(e2b, TaskType.IMAGE_UNDERSTANDING))
-        val large = featured.single { it.sha256Checksum == TaskModels.GEMMA_E4B }
-        val small = featured.single { it.sha256Checksum == TaskModels.LFM_VISION }
+        val large = ModelLibrary.inferenceModel(context, "", TaskModels.GEMMA_E4B)!!
+        val small = ModelLibrary.inferenceModel(context, "", TaskModels.LFM_VISION)!!
         assertTrue(TaskType.AUDIO_TRANSCRIPTION in TaskModels.capabilities(large))
         assertTrue(TaskType.IMAGE_UNDERSTANDING in TaskModels.capabilities(small))
         assertFalse(TaskType.AUDIO_UNDERSTANDING in TaskModels.capabilities(small))
         assertTrue(TaskModels.estimateMb(small, TaskType.IMAGE_UNDERSTANDING) < TaskModels.estimateMb(large, TaskType.IMAGE_UNDERSTANDING))
-        assertFalse(ModelLibrary.visibleInLibrary(all.single { it.filename == "smollm2-135m-instruct-q4_k_m.gguf" }))
+        assertFalse(ModelLibrary.visibleInLibrary(e2b))
+        assertFalse(ModelLibrary.visibleInLibrary(ModelLibrary.inferenceModel(context, "smollm2-135m-instruct-q4_k_m.gguf")!!))
     }
 
     @Test fun rejectsUnpinnedLiteRtAndFreeProjectors() {
@@ -79,7 +78,8 @@ class TaskProtocolTest {
 
     @Test fun onlyPinnedBgeEnablesEmbeddingsWithoutEnteringTextSelection() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val bge = ModelLibrary.read(context).single { it.sha256Checksum == TaskModels.BGE_SMALL }
+        ModelLibrary.read(context)
+        val bge = ModelLibrary.inferenceModel(context, "", TaskModels.BGE_SMALL)!!
         assertEquals(setOf(TaskType.EMBEDDINGS), TaskModels.capabilities(bge))
         assertFalse(ModelLibrary.automaticUseAllowed(bge))
         assertTrue(TaskModels.capabilities(bge.copy(sha256Checksum = null)).isEmpty())

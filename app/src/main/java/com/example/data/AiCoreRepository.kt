@@ -3,6 +3,12 @@ package com.example.data
 import android.content.Context
 import android.net.Network
 import androidx.room.withTransaction
+import com.example.cloud.CloudChatRequest
+import com.example.cloud.CloudChatResponse
+import com.example.cloud.CloudCredentialsStore
+import com.example.cloud.CloudImageInput
+import com.example.cloud.CloudLlmClient
+import com.example.cloud.CloudProviderState
 import com.example.engine.ChecksumVerificationResult
 import com.example.engine.DownloadStateUpdate
 import com.example.engine.EngineManager
@@ -76,6 +82,8 @@ class AiCoreRepository(
     val engine: InferenceEngine
         get() = engineManager.llamaCppEngine.coreInferenceEngine
     val downloadManager = ModelDownloadManager(appContext)
+    internal val cloudStore: CloudCredentialsStore by lazy { CloudCredentialsStore.get(appContext) }
+    internal val cloudClient: CloudLlmClient by lazy { CloudLlmClient() }
     val automaticSetup by lazy { com.example.engine.AutomaticSetupController(appContext, this) }
     private val initialized = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val modelDao = database.modelDao()
@@ -301,6 +309,18 @@ class AiCoreRepository(
                 checksumVerificationStatus = if (installed) "VERIFIED" else "NOT_VERIFIED")
             modelDao.insertModel(updated)
         }
+        val catalogFilenames = library.map { it.filename }.toSet()
+        modelDao.getAllModels().first().forEach { row ->
+            if (!row.isInstalled &&
+                !row.isCustom &&
+                !com.example.engine.ModelLibrary.isBiModel(row) &&
+                row.filename !in catalogFilenames &&
+                row.downloadState == "NOT_DOWNLOADED" &&
+                row.id !in queuedIds
+            ) {
+                modelDao.deleteModel(row.id)
+            }
+        }
         // Restored queue state matters for Hugging Face additions too. Unlike
         // catalogue entries, these rows are not reseeded at process startup.
         modelDao.getAllModels().first().filter { !it.isInstalled && it.downloadState in setOf("DOWNLOADING", "QUEUED") }
@@ -329,7 +349,12 @@ class AiCoreRepository(
                 clientPreparation.invalidate()
                 val previous = modelDao.getActiveModel().first()
                 RustModelPolicy.reset(model)
-                try { activateModel(model); preferencesRepository.savePrimaryModelId(model.id); RustModelPolicy.outcome(model) }
+                try {
+                    activateModel(model)
+                    cloudStore.selectLocal()
+                    preferencesRepository.savePrimaryModelId(model.id)
+                    RustModelPolicy.outcome(model)
+                }
                 catch (e: Exception) {
                     RustModelPolicy.outcome(model, e)
                     if (previous != null && !engine.telemetry.value.isRunning) runCatching { activateModel(previous) }
@@ -837,8 +862,12 @@ class AiCoreRepository(
         }
     }
 
-    suspend fun searchHuggingFaceHub(query: String): List<HuggingFaceModelSearchResult> {
-        return downloadManager.searchHuggingFaceHub(query)
+    suspend fun searchHuggingFaceHub(
+        query: String,
+        formatFilter: String = "ALL",
+        sortBy: String = "downloads"
+    ): List<HuggingFaceModelSearchResult> {
+        return downloadManager.searchHuggingFaceHub(query, formatFilter, sortBy)
     }
 
     suspend fun fetchRepoGgufFiles(repoId: String): List<HuggingFaceGgufFile> {
@@ -1496,6 +1525,44 @@ class AiCoreRepository(
 
         val id = performanceLogDao.insertLog(log)
         return log.copy(id = id)
+    }
+
+    internal fun isCloudActive(): Boolean = cloudStore.state.value.isCloudActive()
+
+    internal fun activeCloudSelection(): Pair<CloudProviderState, String>? =
+        cloudStore.state.value.activeCloudOrNull()
+
+    internal fun activeCloudDisplayName(): String? =
+        activeCloudSelection()?.let { "${it.first.provider.shortName} · ${it.second}" }
+
+    internal suspend fun generateCloudText(
+        prompt: String,
+        systemPrompt: String = "",
+        history: List<com.example.engine.ChatTurn> = emptyList(),
+        images: List<CloudImageInput> = emptyList(),
+        enableWebSearch: Boolean = false,
+        temperature: Float = 0.6f,
+        maxTokens: Int = 2048,
+        onToken: suspend (String) -> Unit = {}
+    ): CloudChatResponse {
+        val (providerState, modelId, apiKey) = cloudStore.activeCloudConfig()
+            ?: throw com.example.cloud.CloudApiException("No active cloud model is configured.")
+        return cloudClient.generateStream(
+            CloudChatRequest(
+                provider = providerState.provider,
+                modelId = modelId,
+                baseUrl = providerState.effectiveBaseUrl,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                history = history,
+                userMessage = prompt,
+                images = images,
+                enableWebSearch = enableWebSearch && providerState.provider.supportsNativeWebSearch,
+                temperature = temperature,
+                maxOutputTokens = maxTokens
+            ),
+            onToken = onToken
+        )
     }
 
     companion object {

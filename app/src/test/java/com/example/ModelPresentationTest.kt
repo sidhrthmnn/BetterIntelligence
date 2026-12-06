@@ -48,7 +48,7 @@ class ModelPresentationTest {
     }
 
     @Test fun recommendsTasksThatFitCurrentMemoryStorageAndUserLimit() {
-        val text = model().copy(id = 1)
+        val text = ModelLibrary.inferenceModel(ApplicationProvider.getApplicationContext(), "SmolLM2-360M-Instruct-Q4_K_M.gguf")!!.copy(id = 1)
         val vision = model().copy(id = 2, filename = "vision.litertlm", sha256Checksum = com.example.tasks.TaskModels.LFM_VISION)
         val gemma = model().copy(id = 3, filename = "gemma.litertlm", sha256Checksum = com.example.tasks.TaskModels.GEMMA_E2B)
         val models = listOf(text, vision, gemma)

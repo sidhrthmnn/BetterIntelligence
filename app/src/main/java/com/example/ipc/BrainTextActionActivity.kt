@@ -62,13 +62,23 @@ private fun PolishSheet(text: String, canReplace: Boolean, onReplace: (String) -
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val telemetry by repository.engine.telemetry.collectAsState()
+    val cloudSettings by repository.cloudStore.state.collectAsState()
+    val activeCloud = cloudSettings.activeCloudOrNull()
+    val isEngineReady = activeCloud != null || telemetry.isModelLoaded
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)
         .verticalScroll(rememberScrollState()).testTag("brain_text_action_sheet"),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Polish text", style = MaterialTheme.typography.headlineMedium)
-        Text("Proofreading in the original language, using your local model.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (activeCloud != null) {
+                "Proofreading in the original language using ${activeCloud.first.provider.shortName} · ${activeCloud.second}."
+            } else {
+                "Proofreading in the original language using your local model."
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text("Original", style = MaterialTheme.typography.labelLarge)
@@ -76,11 +86,11 @@ private fun PolishSheet(text: String, canReplace: Boolean, onReplace: (String) -
                 Text(text.take(PolishText.MAX_CHARACTERS + 1).ifBlank { "No text was shared." })
             }
         }
-        if (!telemetry.isModelLoaded) {
-            Text("Download and select a model in Better Intelligence first.")
+        if (!isEngineReady) {
+            Text("Download a local model or configure a cloud API key in Better Intelligence first.")
             TextButton(onClick = { context.startActivity(Intent(context, com.example.MainActivity::class.java)) }) { Text("Open model setup") }
         }
-        Button(enabled = telemetry.isModelLoaded && !busy && text.isNotBlank() && text.length <= PolishText.MAX_CHARACTERS,
+        Button(enabled = isEngineReady && !busy && text.isNotBlank() && text.length <= PolishText.MAX_CHARACTERS,
             onClick = {
                 scope.launch {
                     busy = true
@@ -89,18 +99,39 @@ private fun PolishSheet(text: String, canReplace: Boolean, onReplace: (String) -
                     try {
                         output = withContext(Dispatchers.Default) {
                             repository.clientRequests.task(context.packageName) {
-                                val selected = repository.prepareClientInference(context.packageName)
-                                val params = PolishText.parameters(selected.effectiveContext, text)
-                                repository.engine.generateSync(PolishText.prompt(text), params)
+                                if (activeCloud != null) {
+                                    val params = PolishText.parameters(4096, text)
+                                    repository.generateCloudText(
+                                        prompt = PolishText.prompt(text),
+                                        systemPrompt = params.systemPrompt.orEmpty(),
+                                        enableWebSearch = false,
+                                        temperature = 0f,
+                                        maxTokens = params.maxTokens
+                                    ).text
+                                } else {
+                                    val selected = repository.prepareClientInference(context.packageName)
+                                    val params = PolishText.parameters(selected.effectiveContext, text)
+                                    repository.engine.generateSync(PolishText.prompt(text), params)
+                                }
                             }
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
+                    } catch (e: com.example.cloud.CloudApiException) {
+                        error = e.message
                     } catch (e: Exception) {
                         error = "Could not polish this passage. Try a shorter passage or another model."
                     } finally { busy = false }
                 }
-            }) { Text(if (busy) "Polishing…" else "Polish on this device") }
+            }) {
+            Text(
+                when {
+                    busy -> "Polishing…"
+                    activeCloud != null -> "Polish with Cloud AI"
+                    else -> "Polish on this device"
+                }
+            )
+        }
         if (text.length > PolishText.MAX_CHARACTERS) Text("Select at most ${PolishText.MAX_CHARACTERS} characters.")
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)

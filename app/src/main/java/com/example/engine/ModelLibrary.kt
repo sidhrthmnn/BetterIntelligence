@@ -56,7 +56,7 @@ object ModelLibrary {
             isPrimaryModel = item.optBoolean("isPrimaryModel", false)
         )
     }
-    fun visibleInLibrary(model: ModelEntity): Boolean = model.sha256Checksum?.let(featuredModels::contains) == true
+    fun visibleInLibrary(model: ModelEntity): Boolean = isBiModel(model)
     fun automaticUseAllowed(model: ModelEntity): Boolean = model.sha256Checksum?.let(manualModels::contains) != true &&
         !model.architecture.contains("bert", true) && !model.architecture.contains("embedding", true)
     fun category(model: ModelEntity): String? = model.sha256Checksum?.let(categories::get)

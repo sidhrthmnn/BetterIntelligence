@@ -9,16 +9,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,7 +42,7 @@ internal fun AnswerCard(
     message: ChatMessageEntity,
     live: ChatActivity?,
     latest: Boolean,
-    web: Boolean,
+    web: Boolean = false,
     regenerate: () -> Unit,
     continueAnswer: () -> Unit,
     speak: ((String) -> Unit)?,
@@ -56,12 +54,9 @@ internal fun AnswerCard(
     val uri = LocalUriHandler.current
     val colors = chatColors()
     val sources = remember(message.sourcesJson) { GroundingResult.sources(message.sourcesJson) }
-    val fallbackLink = remember(message.sourcesJson) { GroundingResult.fallbackLink(message.sourcesJson) }
     val sourceIds = remember(sources) { sources.map { it.id }.toSet() }
-    val image = remember(sources) { sources.firstOrNull { it.imageUrl.isNotBlank() } }
     val reportForm = remember { BuildConfig.AI_REPORT_FORM_URL.toHttpUrlOrNull()?.takeIf { it.isHttps } }
     var selected by remember { mutableStateOf<Int?>(null) }
-    var showImage by rememberSaveable { mutableStateOf(false) }
     var showReport by rememberSaveable { mutableStateOf(false) }
     var actions by remember { mutableStateOf(false) }
     var copied by remember(shown) { mutableStateOf(false) }
@@ -75,12 +70,10 @@ internal fun AnswerCard(
 
     val (badgeLabel, badgeIcon, badgeTone) = when {
         live != null -> Triple(live.phase.ifBlank { "Generating…" }, Icons.Default.AutoAwesome, StatusTone.PRIMARY)
-        message.groundingStatus in setOf("EVIDENCE_CITED", "SOURCE_EXCERPTS") ->
-            Triple("Web verified", Icons.Default.Verified, StatusTone.SUCCESS)
-        message.groundingStatus in setOf("PARTIALLY_SUPPORTED", "SOURCES_ONLY") ->
-            Triple("Partial web", Icons.Default.Public, StatusTone.WARNING)
-        message.groundingStatus in setOf("WEB_UNAVAILABLE", "LOCAL_UNVERIFIED") ->
-            Triple("Search incomplete", Icons.Default.WarningAmber, StatusTone.NEUTRAL)
+        message.groundingStatus == "CLOUD_WEB" ->
+            Triple("Cloud · Web search", Icons.Default.Public, StatusTone.SUCCESS)
+        message.groundingStatus == "CLOUD" ->
+            Triple("Cloud", Icons.Default.Cloud, StatusTone.PRIMARY)
         message.groundingStatus == "IMPORTED_SOURCES" ->
             Triple("Imported", Icons.Default.Description, StatusTone.NEUTRAL)
         else -> Triple("On-device", Icons.Default.Memory, StatusTone.NEUTRAL)
@@ -170,25 +163,6 @@ internal fun AnswerCard(
                                 citationText = colors.citationText,
                             )
                         }
-                        if (fallbackLink != null && message.groundingStatus in
-                            setOf("WEB_UNAVAILABLE", "LOCAL_UNVERIFIED", "PARTIALLY_SUPPORTED", "SOURCES_ONLY")) {
-                            val host = fallbackLink.url.toHttpUrlOrNull()?.host.orEmpty()
-                            OutlinedButton(
-                                onClick = { runCatching { uri.openUri(fallbackLink.url) } },
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("research_fallback_link"),
-                            ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(if (fallbackLink.wasRead) "Open strongest source" else "Open best matching page",
-                                        style = MaterialTheme.typography.labelLarge)
-                                    Text(fallbackLink.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall)
-                                    Text("$host · " + if (fallbackLink.wasRead) "Answer not fully verified" else "Page not verified",
-                                        style = MaterialTheme.typography.labelSmall)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-                            }
-                        }
                         SourceReferences(
                             sources = sources,
                             selectedId = selected,
@@ -198,16 +172,9 @@ internal fun AnswerCard(
                             citationBg = colors.citationBg,
                             citationText = colors.citationText,
                         )
-                        if (web && image != null) {
-                            if (showImage) {
-                                SourceImageCard(image, true) { runCatching { uri.openUri(image.url) } }
-                            } else {
-                                TextButton(onClick = { showImage = true }, contentPadding = PaddingValues(0.dp)) {
-                                    Text("Show source image", color = colors.accent)
-                                }
-                            }
-                        }
-                        if (latest && message.messageState in setOf("STOPPED", "LENGTH_LIMIT") && message.groundingStatus == "LOCAL") {
+                        if (latest && message.messageState in setOf("STOPPED", "LENGTH_LIMIT") &&
+                            message.groundingStatus in setOf("LOCAL", "CLOUD", "CLOUD_WEB")
+                        ) {
                             TextButton(onClick = continueAnswer, contentPadding = PaddingValues(0.dp)) {
                                 Text("Continue", color = colors.accent)
                             }

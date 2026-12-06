@@ -1,11 +1,11 @@
 package com.example
 
 import com.example.chat.ChatAttachment
-import com.example.chat.ChatMode
-import com.example.chat.ChatOutput
-import com.example.chat.ChatResearch
 import com.example.chat.ConversationTransfer
-import com.example.grounding.*
+import com.example.engine.ChatAnswerPolicy
+import com.example.grounding.EvidenceSource
+import com.example.grounding.GroundingPolicy
+import com.example.grounding.GroundingResult
 import com.example.ipc.ClientRequestFailure
 import com.example.ipc.ClientRequests
 import com.example.ui.components.allowsReportNavigation
@@ -23,91 +23,56 @@ class AssistantOverhaulTest {
     @Test fun reportFormStaysOnTheConfiguredHttpsOrigin() {
         val form = "https://reports.example.org/form".toHttpUrl()
         assertTrue(form.allowsReportNavigation("https://reports.example.org/done"))
-        for (url in listOf("http://reports.example.org/form", "https://reports.example.org:8443/form",
-            "https://reports.example.org.other.test/form", "https://user@reports.example.org/form", "file:///report")) {
+        for (url in listOf(
+            "http://reports.example.org/form",
+            "https://reports.example.org:8443/form",
+            "https://reports.example.org.other.test/form",
+            "https://user@reports.example.org/form",
+            "file:///report"
+        )) {
             assertFalse(url, form.allowsReportNavigation(url))
         }
     }
 
-    @Test fun automaticRoutingProtectsPrivateInputAndUsesWebForCurrentFacts() {
-        val empty = GroundingCoordinator(emptyMap())
-        val research = ChatResearch(empty, empty)
-        for (question in listOf("What's the latest Android version?", "When is the next event in O2 Greenwich?",
-            "What is the weather in Greenwich today?", "Who is the current UK prime minister?",
-            "Find the official airport sources: how many terminals does Heathrow have?")) {
-            assertEquals(question, AnswerPath.WEB_GROUNDED, research.route(question, emptyList(), ChatMode.AUTO, true).path)
+    @Test fun groundingPolicyFiltersUnsafeUrlsAndDetectsCredentials() {
+        assertTrue(GroundingPolicy.publicHttpsUrl("https://api.openai.com/v1"))
+        assertTrue(GroundingPolicy.publicHttpsUrl("https://example.org/article?page=1"))
+        for (bad in listOf(
+            "http://api.openai.com/v1",
+            "https://localhost/v1",
+            "https://127.0.0.1:8080/v1",
+            "https://10.0.0.1/v1",
+            "https://192.168.1.50/v1",
+            "https://user:pass@example.com/",
+            "https://[::1]/v1"
+        )) {
+            assertFalse(bad, GroundingPolicy.publicHttpsUrl(bad))
         }
-        for (question in listOf("Write a short thank you note", "Translate hello into French", "How does photosynthesis work?")) {
-            assertEquals(question, AnswerPath.LOCAL, research.route(question, emptyList(), ChatMode.AUTO, true).path)
-        }
-        val sensitive = research.route("Search for my diagnosis, account@example.org", emptyList(), ChatMode.DEEP, true)
-        assertTrue(sensitive.privacyBlocked)
-        assertFalse(sensitive.researchAllowed)
-        assertFalse(research.route("What's the latest Android version?", emptyList(), ChatMode.LOCAL, true).researchAllowed)
+        assertTrue(GroundingPolicy.containsCredential("Here is my key sk-1234567890abcdef"))
+        assertTrue(GroundingPolicy.containsCredential("AIzaSyD12345678901234567890123456"))
+        assertFalse(GroundingPolicy.containsCredential("What is the weather in Tokyo?"))
     }
 
-    @Test fun poorProviderMatchesCannotSuppressRelevantFallback() = runBlocking {
-        val calls = mutableListOf<String>()
-        fun provider(name: String, url: String, title: String) = ConfiguredDiscovery(name, DiscoveryProvider { _, _ ->
-            calls += name
-            DiscoveryResult(listOf(ResearchCandidate(url, title)), DiscoveryState.FOUND)
-        })
-        val query = ResearchQuery("When is the next event in O2 Greenwich?")
-        val chain = DiscoveryChain(listOf(provider("Unrelated", "https://example.com/walk", "Walk your dog"),
-            provider("Venue", "https://www.theo2.co.uk/events", "The O2 Greenwich upcoming events")), ResearchTimeouts())
-        val result = chain.discover(query, false)
-        assertEquals(listOf("Unrelated", "Venue"), calls)
-        assertEquals("https://www.theo2.co.uk/events", result.candidates.first().url)
+    @Test fun groundingResultParsesArrayAndLegacyObjectFormatsSafely() {
+        val sources = listOf(
+            EvidenceSource(1, "Docs", "https://example.org/docs", "Details", 10L, kind = "CLOUD_WEB"),
+            EvidenceSource(2, "Bad", "http://127.0.0.1/secret", "No", 10L)
+        )
+        val wrappedJson = """{"status":"CLOUD_WEB","sources":${GroundingResult(sources = sources).json()}}"""
+        val decoded = GroundingResult.sources(wrappedJson)
+        assertEquals(1, decoded.size)
+        assertEquals("https://example.org/docs", decoded.single().url)
     }
 
-    @Test fun researchReturnsActualPublisherWeatherWhenDraftInventsData() = runBlocking {
-        val source = EvidenceSource(1, "London weather", "https://example.com/london", "London weather\nObserved at 09:00 GMT. Observed temperature: 11 °C.", 1)
-        val provider = object : SearchProvider { override suspend fun search(question: String) = listOf(source) }
-        val coordinator = GroundingCoordinator(mapOf(SearchProviderId.WEB to provider))
-        val research = ChatResearch(coordinator, coordinator)
-        val route = research.route("Weather in London?", emptyList(), ChatMode.WEB, true)
-        val result = research.answer(route, ChatMode.WEB, {}) { _, evidence -> ChatOutput("The temperature is 99 °C [88].", sources = evidence) }
-        assertTrue(result.text, "11 °C" in result.text)
-        assertFalse("99 °C" in result.text)
-        assertFalse("[88]" in result.text)
-        assertEquals("https://example.com/london", result.sources.single().url)
-    }
-
-    @Test fun aPartialModelAnswerDoesNotHideACompleteComparisonInTheOriginalEvidence() = runBlocking {
-        val orion = EvidenceSource(1, "Orion memory", "https://example.com/orion", "Orion requires 4 GB RAM.", 1)
-        val vega = EvidenceSource(2, "Vega memory", "https://example.org/vega", "Vega requires 6 GB RAM.", 1)
-        val provider = object : SearchProvider { override suspend fun search(question: String) = listOf(orion, vega) }
-        val coordinator = GroundingCoordinator(mapOf(SearchProviderId.WEB to provider))
-        val research = ChatResearch(coordinator, coordinator)
-        val route = research.route("Compare Orion vs Vega RAM", emptyList(), ChatMode.WEB, true)
-        val draft = "Orion requires 4 GB RAM [1]. Vega requires 8 GB RAM [2]."
-        assertEquals(AnswerSupport.PARTIAL, EvidenceAnswer.resolve(draft, listOf(orion), route.question).support)
-        val result = research.answer(route, ChatMode.WEB, {}) { _, _ -> ChatOutput(draft, sources = listOf(orion)) }
-        assertEquals(result.text, "EVIDENCE_CITED", result.status)
-        assertTrue(result.text.contains("Orion requires 4 GB RAM"))
-        assertTrue(result.text.contains("Vega requires 6 GB RAM"))
-        assertFalse(result.text.contains("8 GB"))
-    }
-
-    @Test fun presentOfficeHolderWinsOverHistoricalOfficeFacts() = runBlocking {
-        val question = "Who is the current UK prime minister?"
-        val official = EvidenceSource(2, "Prime Minister - GOV.UK", "https://www.gov.uk/government/ministers/prime-minister",
-            "Prime Minister\nCurrent role holder: The Rt Hon Ada Miller MP", 1, kind = "WEB_PAGE")
-        val history = EvidenceSource(1, "Prime Minister of the United Kingdom", "https://example.org/pm",
-            "Prime Minister of the United Kingdom\nWalpole took office in 1721.", 1, kind = "WEB_PAGE")
-        val provider = object : SearchProvider { override suspend fun search(question: String) = listOf(history, official) }
-        val coordinator = GroundingCoordinator(mapOf(SearchProviderId.WEB to provider))
-        val research = ChatResearch(coordinator, coordinator)
-        val result = research.answer(research.route(question, emptyList(), ChatMode.AUTO, true), ChatMode.AUTO, {}) { _, _ ->
-            error("Explicit office-holder records do not need model synthesis")
-        }
-        assertEquals("EVIDENCE_CITED", result.status)
-        assertTrue(result.text.contains("Ada Miller"))
-        assertTrue(result.text.contains("[2]"))
-        assertFalse(result.text.contains("Walpole"))
-        assertNull(CurrentOfficeAnswer.resolve(question, listOf(official.copy(kind = "SEARCH_EXCERPT"))))
-        assertNull(CurrentOfficeAnswer.resolve(question, listOf(
-            official.copy(excerpt = "Deputy Prime Minister\nCurrent role holder: Calvin Cole"))))
+    @Test fun chatAnswerPolicyFormatsJsonAndDistinguishesCloudFromLocal() {
+        val cloudWeb = ChatAnswerPolicy.system("Latest Kotlin release", cloud = true, webSearch = true)
+        val local = ChatAnswerPolicy.system("Explain recursion", cloud = false, webSearch = false)
+        assertTrue(cloudWeb.contains("web search", ignoreCase = true))
+        assertTrue(local.contains("on-device", ignoreCase = true))
+        assertEquals(
+            """{"ok":true}""",
+            ChatAnswerPolicy.finish("Return JSON only", "```json\n{\"ok\":true}\n```")
+        )
     }
 
     @Test fun importPreservesTextAndOnlyPublicCitationTargets() {

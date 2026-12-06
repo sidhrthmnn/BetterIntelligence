@@ -14,7 +14,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -35,6 +37,7 @@ import com.example.chat.ChatViewModel
 import com.example.service.ModelDownloadQueue
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
+import com.example.ui.components.ModelSwitcherSheet
 import com.example.ui.screens.*
 import com.example.ui.theme.BrandAmber
 import com.example.ui.theme.BrandEmerald
@@ -73,6 +76,8 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
     val destination by viewModel.currentTab.collectAsState()
     val message by viewModel.userMessage.collectAsState()
     val activeModel by viewModel.activeModel.collectAsState()
+    val allModels by viewModel.allModels.collectAsState()
+    val cloudSettings by viewModel.cloudSettings.collectAsState()
     val telemetry by viewModel.telemetry.collectAsState()
     val loadingCount by viewModel.modelLoadCount.collectAsState()
     val composer by chat.composer.collectAsState()
@@ -80,6 +85,7 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
     val hasMessages = remember(allMessages, composer.conversationId) {
         allMessages.any { it.conversationId == composer.conversationId }
     }
+    var showModelSwitcher by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -102,8 +108,11 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
             topBar = {
                 if (destination == AppTab.CHAT) {
                     val colors = chatColors()
-                    val modelLabel = activeModel?.name?.substringBefore(" · ")?.trim().orEmpty().ifBlank { "Choose model" }
+                    val activeCloud = cloudSettings.activeCloudOrNull()
+                    val modelLabel = activeCloud?.let { "${it.first.provider.shortName} · ${it.second}" }
+                        ?: activeModel?.name?.substringBefore(" · ")?.trim().orEmpty().ifBlank { "Select model" }
                     val dotColor = when {
+                        activeCloud != null -> colors.accent
                         loadingCount > 0 || telemetry.isRunning -> colors.accent
                         telemetry.isModelLoaded -> BrandEmerald
                         activeModel == null -> BrandAmber
@@ -114,26 +123,36 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (activeCloud != null) colors.accent.copy(alpha = 0.45f)
+                                    else MaterialTheme.colorScheme.outlineVariant
+                                ),
                                 modifier = Modifier
-                                    .widthIn(max = 220.dp)
+                                    .widthIn(max = 240.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .testTag("chat_model_pill")
-                                    .clickable { navigate(AppTab.MODELS) },
+                                    .clickable { showModelSwitcher = true },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                                    if (activeCloud != null) {
+                                        Icon(Icons.Default.Cloud, null, Modifier.size(13.dp), tint = colors.accent)
+                                    } else {
+                                        Box(Modifier.size(7.dp).clip(CircleShape).background(dotColor))
+                                    }
                                     Text(
                                         text = modelLabel,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                                         color = colors.text,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
+                                    Icon(Icons.Default.ExpandMore, null, Modifier.size(15.dp), tint = colors.secondary)
                                 }
                             }
                         },
@@ -201,7 +220,12 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
         ) { insets ->
             Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
                 when (destination) {
-                    AppTab.CHAT -> ChatScreen(chat, { navigate(AppTab.MODELS) }, { navigate(AppTab.WEB) })
+                    AppTab.CHAT -> ChatScreen(
+                        chat = chat,
+                        onOpenModels = { navigate(AppTab.MODELS) },
+                        onOpenCloud = { navigate(AppTab.CLOUD_APIS) },
+                        onOpenSwitcher = { showModelSwitcher = true }
+                    )
                     AppTab.MODELS -> ModelsScreen(viewModel)
                     AppTab.CONNECT -> ConnectScreen(viewModel)
                     AppTab.SETTINGS -> SettingsScreen(viewModel)
@@ -209,12 +233,25 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                     AppTab.APPEARANCE -> AppearanceScreen(viewModel)
                     AppTab.PRIVACY -> PrivacyScreen()
                     AppTab.ADVANCED -> AdvancedSettingsScreen(viewModel)
-                    AppTab.WEB -> WebSearchSettings(chat)
+                    AppTab.CLOUD_APIS -> CloudModelsScreen(viewModel)
                     AppTab.MEMORY -> MemorySettings(chat)
                     AppTab.MEMORY_PERFORMANCE -> MemoryPerformanceSettings(viewModel)
                     AppTab.TRANSFER -> TransferSettings(chat)
                 }
             }
         }
+    }
+
+    if (showModelSwitcher) {
+        ModelSwitcherSheet(
+            cloudSettings = cloudSettings,
+            installedModels = allModels.filter { it.isInstalled },
+            activeLocalModelId = activeModel?.id,
+            onSelectCloud = { provider, model -> chat.selectCloudModel(provider, model) },
+            onSelectLocalModel = { model -> chat.selectLocalModel(model) },
+            onOpenCloudSettings = { navigate(AppTab.CLOUD_APIS) },
+            onOpenModelLibrary = { navigate(AppTab.MODELS) },
+            onDismiss = { showModelSwitcher = false }
+        )
     }
 }

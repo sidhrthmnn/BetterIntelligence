@@ -12,6 +12,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.example.cloud.CloudProviderId
+import com.example.cloud.CloudSettingsState
 import com.example.data.AiCoreRepository
 import com.example.data.ClientAppPolicyEntity
 import com.example.data.HardwarePerformanceLogEntity
@@ -61,7 +63,7 @@ enum class AppTab(val title: String) {
     APPEARANCE("Appearance"),
     PRIVACY("Privacy & data"),
     ADVANCED("Advanced & about"),
-    WEB("Web search"),
+    CLOUD_APIS("Cloud API keys"),
     MEMORY("Memory"),
     MEMORY_PERFORMANCE("Memory & performance"),
     TRANSFER("Import conversations")
@@ -346,6 +348,17 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
 
     private val _isLoadingRepoFiles = MutableStateFlow(false)
     val isLoadingRepoFiles: StateFlow<Boolean> = _isLoadingRepoFiles.asStateFlow()
+
+    private val _hfFormatFilter = MutableStateFlow("ALL")
+    val hfFormatFilter: StateFlow<String> = _hfFormatFilter.asStateFlow()
+
+    private val _hfSortBy = MutableStateFlow("downloads")
+    val hfSortBy: StateFlow<String> = _hfSortBy.asStateFlow()
+
+    val cloudSettings: StateFlow<CloudSettingsState> = repository.cloudStore.state
+
+    private val _cloudBusyProvider = MutableStateFlow<CloudProviderId?>(null)
+    val cloudBusyProvider: StateFlow<CloudProviderId?> = _cloudBusyProvider.asStateFlow()
 
     private val _verifyingModelId = MutableStateFlow<Long?>(null)
     val verifyingModelId: StateFlow<Long?> = _verifyingModelId.asStateFlow()
@@ -673,36 +686,179 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
 
     fun setHfSearchQuery(query: String) {
         if (_hfSearchQuery.value == query) return
-        hfSearchJob?.cancel()
-        _isHfSearching.value = false
-        _hfSearchResults.value = emptyList()
         _hfSearchQuery.value = query
+        if (query.isBlank()) {
+            searchHuggingFace("")
+        }
+    }
+
+    fun setHfFormatFilter(filter: String) {
+        if (_hfFormatFilter.value == filter) return
+        _hfFormatFilter.value = filter
+        searchHuggingFace(_hfSearchQuery.value)
+    }
+
+    fun setHfSortBy(sort: String) {
+        if (_hfSortBy.value == sort) return
+        _hfSortBy.value = sort
+        searchHuggingFace(_hfSearchQuery.value)
+    }
+
+    fun loadTrendingHuggingFaceIfNeeded() {
+        if (_hfSearchResults.value.isEmpty() && !_isHfSearching.value) {
+            searchHuggingFace(_hfSearchQuery.value)
+        }
     }
 
     fun searchHuggingFace(query: String = _hfSearchQuery.value) {
         hfSearchJob?.cancel()
         val q = query.trim()
-        if (q.isBlank()) {
-            _isHfSearching.value = false
-            _hfSearchResults.value = emptyList()
-            return
-        }
-        val directRepo = runCatching { com.example.engine.HuggingFaceCatalog.normalizeRepo(q) }.getOrNull()
+        val directRepo = if (q.isNotBlank()) runCatching { com.example.engine.HuggingFaceCatalog.normalizeRepo(q) }.getOrNull() else null
         if (directRepo != null) {
             _isHfSearching.value = false
             selectHfRepo(directRepo)
             return
         }
+        val formatFilter = _hfFormatFilter.value
+        val sortBy = _hfSortBy.value
         hfSearchJob = viewModelScope.launch {
             _isHfSearching.value = true
             try {
-                val results = repository.searchHuggingFaceHub(q)
+                val results = repository.searchHuggingFaceHub(q, formatFilter, sortBy)
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 _hfSearchResults.value = results
-                if (results.isEmpty()) _userMessage.value = "No compatible model packages found for '$q'."
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { _userMessage.value = "Hugging Face search failed: ${e.message}" }
-            finally { if (kotlinx.coroutines.currentCoroutineContext().isActive) _isHfSearching.value = false }
+                if (results.isEmpty() && q.isNotBlank()) {
+                    _userMessage.value = "No compatible model packages found for '$q'."
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _userMessage.value = "Hugging Face search failed: ${e.message}"
+            } finally {
+                if (kotlinx.coroutines.currentCoroutineContext().isActive) _isHfSearching.value = false
+            }
+        }
+    }
+
+    fun saveCloudConfig(
+        provider: CloudProviderId,
+        apiKey: String?,
+        modelId: String,
+        customBaseUrl: String
+    ) {
+        runCatching {
+            repository.cloudStore.saveProviderConfig(provider, apiKey, modelId, customBaseUrl)
+            val msg = "Saved ${provider.shortName} configuration."
+            repository.cloudStore.setProviderStatus(provider, msg)
+            _userMessage.value = msg
+        }.onFailure { err ->
+            val msg = err.message ?: "Failed to save ${provider.shortName} settings."
+            repository.cloudStore.setProviderStatus(provider, msg)
+            _userMessage.value = msg
+        }
+    }
+
+    fun deleteCloudApiKey(provider: CloudProviderId) {
+        repository.cloudStore.deleteApiKey(provider)
+        _userMessage.value = "${provider.shortName} API key removed."
+    }
+
+    fun selectLocalMode() {
+        repository.cloudStore.selectLocal()
+        _userMessage.value = "Switched to on-device local models."
+    }
+
+    fun selectCloudModel(provider: CloudProviderId, modelId: String? = null) {
+        runCatching {
+            repository.cloudStore.selectCloud(provider, modelId)
+            val chosen = modelId?.takeIf { it.isNotBlank() } ?: provider.defaultModel
+            val msg = "Active model: ${provider.shortName} · $chosen"
+            repository.cloudStore.setProviderStatus(provider, msg)
+            _userMessage.value = msg
+        }.onFailure { err ->
+            val msg = err.message ?: "Configure ${provider.displayName} first."
+            repository.cloudStore.setProviderStatus(provider, msg)
+            _userMessage.value = msg
+        }
+    }
+
+    fun setCloudWebSearchDefault(enabled: Boolean) {
+        repository.cloudStore.setCloudWebSearchDefault(enabled)
+    }
+
+    fun testCloudProvider(
+        provider: CloudProviderId,
+        apiKeyOverride: String?,
+        modelId: String,
+        customBaseUrl: String
+    ) {
+        if (_cloudBusyProvider.value != null) return
+        viewModelScope.launch {
+            _cloudBusyProvider.value = provider
+            try {
+                if (!apiKeyOverride.isNullOrBlank() || customBaseUrl.isNotBlank() || modelId.isNotBlank()) {
+                    repository.cloudStore.saveProviderConfig(provider, apiKeyOverride, modelId, customBaseUrl)
+                }
+                val state = repository.cloudStore.state.value.providerState(provider)
+                val key = apiKeyOverride?.trim()?.takeIf { it.isNotBlank() }
+                    ?: repository.cloudStore.getApiKey(provider)
+                    ?: throw IllegalStateException("Enter and save an API key first.")
+                val chosenModel = modelId.trim().ifBlank { state.selectedModel }
+                val base = repository.cloudStore.validateBaseUrl(provider, customBaseUrl)
+                    .ifBlank { provider.defaultBaseUrl }
+                val result = repository.cloudClient.testConnection(provider, base, key, chosenModel)
+                result.onSuccess { msg ->
+                    repository.cloudStore.setProviderStatus(provider, msg)
+                    _userMessage.value = msg
+                }.onFailure { err ->
+                    val msg = err.message ?: "Connection test failed."
+                    repository.cloudStore.setProviderStatus(provider, msg)
+                    _userMessage.value = msg
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                val msg = err.message ?: "Connection test failed."
+                repository.cloudStore.setProviderStatus(provider, msg)
+                _userMessage.value = msg
+            } finally {
+                _cloudBusyProvider.value = null
+            }
+        }
+    }
+
+    fun fetchCloudProviderModels(
+        provider: CloudProviderId,
+        apiKeyOverride: String?,
+        customBaseUrl: String
+    ) {
+        if (_cloudBusyProvider.value != null) return
+        viewModelScope.launch {
+            _cloudBusyProvider.value = provider
+            try {
+                val state = repository.cloudStore.state.value.providerState(provider)
+                if (!apiKeyOverride.isNullOrBlank() || customBaseUrl.isNotBlank()) {
+                    repository.cloudStore.saveProviderConfig(provider, apiKeyOverride, state.selectedModel, customBaseUrl)
+                }
+                val key = apiKeyOverride?.trim()?.takeIf { it.isNotBlank() }
+                    ?: repository.cloudStore.getApiKey(provider)
+                    ?: throw IllegalStateException("Enter an API key first.")
+                val base = repository.cloudStore.validateBaseUrl(provider, customBaseUrl)
+                    .ifBlank { provider.defaultBaseUrl }
+                val fetched = repository.cloudClient.fetchModels(provider, base, key)
+                repository.cloudStore.updateFetchedModels(provider, fetched)
+                val msg = "Loaded ${fetched.size} models from ${provider.shortName}."
+                repository.cloudStore.setProviderStatus(provider, msg)
+                _userMessage.value = msg
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                val msg = err.message ?: "Failed to fetch models."
+                repository.cloudStore.setProviderStatus(provider, msg)
+                _userMessage.value = msg
+            } finally {
+                _cloudBusyProvider.value = null
+            }
         }
     }
 

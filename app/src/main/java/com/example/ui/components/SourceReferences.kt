@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -25,12 +24,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.grounding.EvidenceSource
-import com.example.grounding.LegacyTopicEvidence
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.text.DateFormat
 import java.util.Date
@@ -107,10 +104,10 @@ fun SourceReferences(
                                 modifier = Modifier.weight(1f),
                             )
                             val badge = when {
-                                source.kind == "SEARCH_EXCERPT" -> "Excerpt"
-                                source.kind == "INSTANT_ANSWER" -> "Summary"
-                                source.publishedAt.isNotBlank() -> source.publishedAt.take(4)
-                                else -> ""
+                                source.kind == "IMPORTED" -> "Imported"
+                                source.kind == "CLOUD_WEB" -> "Web"
+                                source.updatedAt.isNotBlank() -> source.updatedAt.take(4)
+                                else -> "Source"
                             }
                             if (badge.isNotBlank()) {
                                 Surface(
@@ -162,20 +159,6 @@ fun SourceReferences(
         }
     }
 
-    sources.firstOrNull { it.discoveryProvider == LegacyTopicEvidence.providerName }?.let {
-        DuckDuckGoAttribution(it.title)
-    }
-    if (sources.any { it.kind == "STRUCTURED_DATA" }) {
-        val uri = LocalUriHandler.current
-        Column {
-            TextButton(onClick = { uri.openUri("https://open-meteo.com/") }, contentPadding = PaddingValues(0.dp)) {
-                Text("Weather data by Open-Meteo", style = MaterialTheme.typography.labelSmall)
-            }
-            TextButton(onClick = { uri.openUri("https://creativecommons.org/licenses/by/4.0/") }, contentPadding = PaddingValues(0.dp)) {
-                Text("CC BY 4.0", style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
     AnimatedVisibility(
         visible = expanded,
         enter = expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(150)),
@@ -189,13 +172,11 @@ fun SourceReferences(
                     border = BorderStroke(1.dp, borderColor),
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { selected = source },
                 ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("[${source.id}] ${source.title}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(displayHost(source.url), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        source.publishedAt.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                        when (source.kind) {
-                            "INSTANT_ANSWER" -> Text("DuckDuckGo topic summary · Publisher page not checked", style = MaterialTheme.typography.labelSmall)
-                            "SEARCH_EXCERPT" -> Text("Search excerpt · Publisher restricted direct access", style = MaterialTheme.typography.labelSmall)
+                        source.updatedAt.takeIf { it.isNotBlank() }?.let {
+                            Text(it.take(16), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (sources.size > 1) {
                             TextButton(onClick = { runCatching { website.openUri(source.url) } }, contentPadding = PaddingValues(0.dp)) {
@@ -216,33 +197,21 @@ fun SourceReferences(
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(displayHost(source.url), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                     Text(source.url, style = MaterialTheme.typography.bodySmall)
-                    source.author.takeIf { it.isNotBlank() }?.let { Text("By $it", style = MaterialTheme.typography.bodySmall) }
-                    when {
-                        source.kind == "INSTANT_ANSWER" -> Text("Summary retrieved from DuckDuckGo's Instant Answer API. The linked publisher page was not independently checked. Source date unknown.", style = MaterialTheme.typography.bodySmall)
-                        source.kind == "SEARCH_EXCERPT" && source.discoveryProvider.isNotBlank() -> Text("Search excerpt found via ${source.discoveryProvider}; the publisher restricted full-page reads.", style = MaterialTheme.typography.bodySmall)
-                        source.discoveryProvider.isNotBlank() -> Text("Found via ${source.discoveryProvider}; publisher page read by BI", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (source.discoveryProvider == LegacyTopicEvidence.providerName) DuckDuckGoAttribution(source.title)
                     if (source.updatedAt.isNotBlank()) {
+                        Text("Reported date: ${source.updatedAt.take(40)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (source.retrievedAt > 0L) {
                         Text(
-                            when (source.dateKind) {
-                                "PUBLISHED" -> "Page-reported publication: ${source.updatedAt.take(10)}"
-                                "MODIFIED" -> "Page-reported update: ${source.updatedAt.take(10)}"
-                                "SEARCH_REPORTED" -> "Search-reported date: ${source.updatedAt.take(40)}"
-                                "DOCUMENT_REPORTED" -> "Document-reported date: ${source.updatedAt.take(10)} (publication date unknown)"
-                                else -> "Reported date: ${source.updatedAt.take(40)}"
-                            }
+                            "Retrieved ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(source.retrievedAt))}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text("Retrieved ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(source.retrievedAt))}")
                     Text(
-                        "${when (source.kind) {
-                            "STRUCTURED_DATA" -> "Public data response"
-                            "INSTANT_ANSWER" -> "API topic summary"
-                            "SEARCH_EXCERPT" -> "Search result excerpt"
-                            else -> "Page text retrieved"
-                        }}. Check the original source.",
+                        if (source.kind == "IMPORTED") "Imported citation. Verify with the original source."
+                        else "Cloud search citation. Check the original website.",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (source.excerpt.isNotBlank()) {
                         Surface(
@@ -258,15 +227,5 @@ fun SourceReferences(
             confirmButton = { TextButton(onClick = { runCatching { uri.openUri(source.url) } }) { Text("Open source") } },
             dismissButton = { TextButton(onClick = { selected = null; onDismiss() }) { Text("Close") } },
         )
-    }
-}
-
-@Composable
-private fun DuckDuckGoAttribution(topic: String) {
-    val uri = LocalUriHandler.current
-    TextButton(onClick = { runCatching { uri.openUri(LegacyTopicEvidence.resultPage(topic)) } }, contentPadding = PaddingValues(0.dp)) {
-        Image(painterResource(com.example.R.drawable.duckduckgo_logo), contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Results from DuckDuckGo", style = MaterialTheme.typography.labelSmall)
     }
 }

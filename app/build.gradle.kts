@@ -167,9 +167,6 @@ android {
     resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
-  // One frozen, test-only beta5 retrieval snapshot supports both JVM corpus
-  // comparisons and opt-in real-device before/after probes; never ships in app.
-  sourceSets.getByName("androidTest").kotlin.directories += "src/test/java/com/example/researchbaseline"
   sourceSets.getByName("androidTest").assets.directories += "src/test/resources"
   sourceSets.getByName("main").jniLibs.directories += qualcommOutput.get().dir("jniLibs").asFile.absolutePath
   sourceSets.getByName("main").assets.directories += qualcommOutput.get().dir("assets").asFile.absolutePath

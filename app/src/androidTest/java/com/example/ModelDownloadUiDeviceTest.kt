@@ -46,7 +46,7 @@ class ModelDownloadUiDeviceTest {
             queue.setBackgroundDownloadsEnabled(true)
         }
         if (!model.isInstalled) {
-            compose.onNodeWithTag("model_source_downloads").performClick()
+            compose.onNodeWithTag("model_source_bi").performClick()
             compose.onNodeWithTag("models_list").performScrollToNode(hasTestTag("download_model_${model.id}"))
             compose.onNodeWithTag("download_model_${model.id}").performClick()
             compose.waitUntil(15_000) { vm.allModels.value.any { it.id == model.id && (it.downloadState == "DOWNLOADING" || it.isInstalled) } }

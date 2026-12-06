@@ -82,22 +82,22 @@ class LocalAiCoreService : Service() {
 
         override fun isModelLoaded(): Boolean {
             enforceCallerPermission()
-            return repository.engine.isReady()
+            return repository.isCloudActive() || repository.engine.isReady()
         }
 
         override fun getActiveModelName(): String {
             enforceCallerPermission()
-            return repository.engine.activeModelName
+            return repository.activeCloudDisplayName() ?: repository.engine.activeModelName
         }
 
         override fun getActiveModelQuantization(): String {
             enforceCallerPermission()
-            return repository.engine.activeQuantization
+            return if (repository.isCloudActive()) "Cloud API" else repository.engine.activeQuantization
         }
 
         override fun getActiveContextSize(): Int {
             enforceCallerPermission()
-            return repository.engine.activeContextLength
+            return if (repository.isCloudActive()) 16384 else repository.engine.activeContextLength
         }
 
         override fun generateTextSync(
@@ -118,22 +118,35 @@ class LocalAiCoreService : Service() {
             }
 
             val startTime = System.currentTimeMillis()
+            val usingCloud = repository.isCloudActive()
             val result = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
-                val selected = repository.prepareClientInference(callingPackage)
                 val finalSystemPrompt = repository.buildClientSystemPrompt(callingPackage, safeSystemPrompt)
-                repository.engine.generateSync(
-                    safePrompt,
-                    GenerationParams(
-                        temperature = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else 0.7f,
-                        maxTokens = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 256,
-                        contextSize = selected.effectiveContext,
-                        systemPrompt = finalSystemPrompt.ifBlank { null }
+                val temp = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else 0.7f
+                val maxOut = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 256
+                if (usingCloud) {
+                    repository.generateCloudText(
+                        prompt = safePrompt,
+                        systemPrompt = finalSystemPrompt,
+                        enableWebSearch = false,
+                        temperature = temp,
+                        maxTokens = maxOut
+                    ).text
+                } else {
+                    val selected = repository.prepareClientInference(callingPackage)
+                    repository.engine.generateSync(
+                        safePrompt,
+                        GenerationParams(
+                            temperature = temp,
+                            maxTokens = maxOut,
+                            contextSize = selected.effectiveContext,
+                            systemPrompt = finalSystemPrompt.ifBlank { null }
+                        )
                     )
-                )
+                }
             } }
             val latency = System.currentTimeMillis() - startTime
-            val approxTokens = repository.engine.telemetry.value.completionTokens
-            val tokPerSec = repository.engine.telemetry.value.tokensPerSecond
+            val approxTokens = if (usingCloud) 0 else repository.engine.telemetry.value.completionTokens
+            val tokPerSec = if (usingCloud) 0f else repository.engine.telemetry.value.tokensPerSecond
 
             logCall(callingPackage, callingUid, "SYNC", safePrompt, result, latency, tokPerSec, approxTokens, "SUCCESS")
             return result
@@ -154,29 +167,49 @@ class LocalAiCoreService : Service() {
             val job = serviceScope.launch(start = CoroutineStart.LAZY) {
                 val requestJob = checkNotNull(currentCoroutineContext()[Job])
                 try {
+                    val usingCloud = repository.isCloudActive()
                     val (result, elapsed, end) = repository.runLegacyClient(pkg) {
                         val safePrompt = sanitizeInput(prompt)
-                        val selected = repository.prepareClientInference(pkg)
                         val finalSystemPrompt = repository.buildClientSystemPrompt(pkg, sanitizeInput(systemPrompt))
-                        val params = GenerationParams(
-                            temperature = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else .7f,
-                            topP = if (topP.isFinite() && topP > 0) topP.coerceIn(.1f, 1f) else .9f,
-                            maxTokens = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 512,
-                            contextSize = selected.effectiveContext,
-                            systemPrompt = finalSystemPrompt.ifBlank { null }
-                        )
+                        val temp = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else .7f
+                        val maxOut = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 512
                         val started = android.os.SystemClock.elapsedRealtime()
                         var sequence = 0
-                        val result = repository.engine.generateTaskText(safePrompt, params) { delta ->
-                            callback.onToken(delta, sequence++)
+                        if (usingCloud) {
+                            val text = repository.generateCloudText(
+                                prompt = safePrompt,
+                                systemPrompt = finalSystemPrompt,
+                                enableWebSearch = false,
+                                temperature = temp,
+                                maxTokens = maxOut
+                            ) { delta ->
+                                callback.onToken(delta, sequence++)
+                            }.text
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            Triple(text, elapsed, null)
+                        } else {
+                            val selected = repository.prepareClientInference(pkg)
+                            val params = GenerationParams(
+                                temperature = temp,
+                                topP = if (topP.isFinite() && topP > 0) topP.coerceIn(.1f, 1f) else .9f,
+                                maxTokens = maxOut,
+                                contextSize = selected.effectiveContext,
+                                systemPrompt = finalSystemPrompt.ifBlank { null }
+                            )
+                            val result = repository.engine.generateTaskText(safePrompt, params) { delta ->
+                                callback.onToken(delta, sequence++)
+                            }
+                            val end = repository.engine.telemetry.value
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            Triple(result, elapsed, end)
                         }
-                        val end = repository.engine.telemetry.value
-                        val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                        Triple(result, elapsed, end)
                     }
                     streams.remove(uid, requestJob)
-                    runCatching { callback.onComplete(result, elapsed, end.tokensPerSecond, end.promptTokens, end.completionTokens) }
-                    logCall(pkg, uid, "STREAM", "", "", elapsed, end.tokensPerSecond, end.completionTokens, "SUCCESS")
+                    val tps = end?.tokensPerSecond ?: 0f
+                    val promptTok = end?.promptTokens ?: 0
+                    val compTok = end?.completionTokens ?: 0
+                    runCatching { callback.onComplete(result, elapsed, tps, promptTok, compTok) }
+                    logCall(pkg, uid, "STREAM", "", "", elapsed, tps, compTok, "SUCCESS")
                 } catch (_: CancellationException) {
                     streams.remove(uid, requestJob)
                     runCatching { callback.onError(499, "Inference cancelled") }
@@ -188,9 +221,12 @@ class LocalAiCoreService : Service() {
                         else -> 500
                     }
                     runCatching { callback.onError(code, e.message.orEmpty()) }
+                } catch (e: com.example.cloud.CloudApiException) {
+                    streams.remove(uid, requestJob)
+                    runCatching { callback.onError(500, e.message) }
                 } catch (_: Exception) {
                     streams.remove(uid, requestJob)
-                    runCatching { callback.onError(500, "Local inference failed") }
+                    runCatching { callback.onError(500, "Inference failed") }
                 }
             }
             if (streams.putIfAbsent(uid, job) != null) {
@@ -236,12 +272,28 @@ class LocalAiCoreService : Service() {
             }
 
             val startTime = System.currentTimeMillis()
+            val usingCloud = repository.isCloudActive()
+            val words = if (maxWords > 0) maxWords.coerceIn(10, 500) else 60
             val summary = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
-                repository.prepareClientInference(callingPackage)
-                repository.engine.summarize(safeText, if (maxWords > 0) maxWords.coerceIn(10, 500) else 60)
+                if (usingCloud) {
+                    repository.generateCloudText(
+                        prompt = safeText,
+                        systemPrompt = "Summarize in at most $words words. Return only the summary.",
+                        enableWebSearch = false,
+                        temperature = 0.3f,
+                        maxTokens = 512
+                    ).text
+                } else {
+                    repository.prepareClientInference(callingPackage)
+                    repository.engine.summarize(safeText, words)
+                }
             } }
             val latency = System.currentTimeMillis() - startTime
-            logCall(callingPackage, callingUid, "SUMMARIZE", safeText, summary, latency, repository.engine.telemetry.value.tokensPerSecond, repository.engine.telemetry.value.completionTokens, "SUCCESS")
+            logCall(
+                callingPackage, callingUid, "SUMMARIZE", safeText, summary, latency,
+                if (usingCloud) 0f else repository.engine.telemetry.value.tokensPerSecond,
+                if (usingCloud) 0 else repository.engine.telemetry.value.completionTokens, "SUCCESS"
+            )
             return summary
         }
 
@@ -258,12 +310,27 @@ class LocalAiCoreService : Service() {
             }
 
             val startTime = System.currentTimeMillis()
+            val usingCloud = repository.isCloudActive()
             val result = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
-                repository.prepareClientInference(callingPackage)
-                repository.engine.classify(safeText, labels)
+                if (usingCloud) {
+                    repository.generateCloudText(
+                        prompt = safeText,
+                        systemPrompt = "Choose exactly one label: ${labels.joinToString(", ")}",
+                        enableWebSearch = false,
+                        temperature = 0f,
+                        maxTokens = 32
+                    ).text.trim()
+                } else {
+                    repository.prepareClientInference(callingPackage)
+                    repository.engine.classify(safeText, labels)
+                }
             } }
             val latency = System.currentTimeMillis() - startTime
-            logCall(callingPackage, callingUid, "CLASSIFY", safeText, result, latency, repository.engine.telemetry.value.tokensPerSecond, repository.engine.telemetry.value.completionTokens, "SUCCESS")
+            logCall(
+                callingPackage, callingUid, "CLASSIFY", safeText, result, latency,
+                if (usingCloud) 0f else repository.engine.telemetry.value.tokensPerSecond,
+                if (usingCloud) 0 else repository.engine.telemetry.value.completionTokens, "SUCCESS"
+            )
             return result
         }
 
