@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import com.example.data.AppearanceMode
 import com.example.tasks.CapabilitySettings
 import com.example.tasks.ModelDownloadApproval
 import com.example.tasks.TaskAccess
@@ -256,7 +257,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     val clientPolicies: StateFlow<List<ClientAppPolicyEntity>> = repository.clientPolicies
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val appearance = repository.preferencesRepository.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, "DARK")
+    val appearance = repository.preferencesRepository.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, AppearanceMode.AMOLED)
     val performanceLogs: StateFlow<List<HardwarePerformanceLogEntity>> = repository.allPerformanceLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -271,8 +272,6 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
     val selectedSortMetric: StateFlow<String> = _selectedSortMetric.asStateFlow()
 
     // Theme Mode: Dark (Pure OLED Black) vs Light (Pure Crisp White)
-    private val _isDarkTheme = MutableStateFlow(true)
-    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
     // Active Navigation Tab
     private val navigation = (savedState.get<ArrayList<String>>("navigation")?.mapNotNull { runCatching { AppTab.valueOf(it) }.getOrNull() }
@@ -385,9 +384,6 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         viewModelScope.launch { repository.preferencesRepository.foregroundEnabled.collect { _isForegroundServiceEnabled.value = it } }
         viewModelScope.launch { repository.preferencesRepository.generationPreferences.collect { _generationParams.value = it } }
         viewModelScope.launch {
-            repository.preferencesRepository.darkThemeFlow.collect { _isDarkTheme.value = it }
-        }
-        viewModelScope.launch {
             repository.preferencesRepository.reasoningProfile.collect { _reasoningProfile.value = it }
         }
         viewModelScope.launch {
@@ -422,12 +418,7 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         }
     }
 
-    fun setDarkTheme(isDark: Boolean) {
-        _isDarkTheme.value = isDark
-        viewModelScope.launch { repository.preferencesRepository.saveDarkTheme(isDark) }
-    }
-
-    fun setAppearance(value: String) { viewModelScope.launch { repository.preferencesRepository.saveAppearance(value) } }
+    fun setAppearance(value: AppearanceMode) { viewModelScope.launch { repository.preferencesRepository.saveAppearance(value) } }
     fun refreshHardwareDiagnostics() {
         repository.analyzeHardware(getApplication())
         refreshMemoryDiagnostics()

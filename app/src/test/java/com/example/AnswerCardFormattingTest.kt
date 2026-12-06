@@ -176,7 +176,7 @@ class AnswerCardFormattingTest {
         )
 
         compose.setContent {
-            MyApplicationTheme(darkTheme = true, amoled = true) {
+            MyApplicationTheme(darkTheme = true) {
                 AnswerCard(
                     message = localMsg,
                     live = null,

@@ -1,6 +1,7 @@
 package com.example
 
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppearanceMode
 import com.example.data.SettingsPreferencesRepository
 import com.example.engine.GenerationParams
 import kotlinx.coroutines.flow.first
@@ -19,12 +20,10 @@ class GenerationPreferencesTest {
         try {
             repository.saveGenerationPreferences(GenerationParams(threads = 4))
             repository.saveActiveConversation(123)
-            repository.saveAppearance("DARK")
-            assertEquals("DARK", repository.appearance.first())
-            repository.saveAppearance("LIGHT")
-            assertEquals("LIGHT", repository.appearance.first())
-            repository.saveAppearance("AMOLED")
-            assertEquals("AMOLED", repository.appearance.first())
+            repository.saveAppearance(AppearanceMode.LIGHT)
+            assertEquals(AppearanceMode.LIGHT, repository.appearance.first())
+            repository.saveAppearance(AppearanceMode.AMOLED)
+            assertEquals(AppearanceMode.AMOLED, repository.appearance.first())
             assertEquals(4, repository.generationPreferences.first().threads)
             repository.saveGenerationPreferences(GenerationParams(threads = 99))
             assertEquals(8, repository.generationPreferences.first().threads)

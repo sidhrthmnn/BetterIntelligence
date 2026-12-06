@@ -102,9 +102,10 @@ fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 internal fun SettingsNavigationRow(
     title: String,
     subtitle: String,
-    icon: ImageVector,
+    icon: ImageVector? = null,
     modifier: Modifier = Modifier,
     trailingIcon: ImageVector = Icons.Default.ChevronRight,
+    leadingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -115,13 +116,17 @@ internal fun SettingsNavigationRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            modifier = Modifier.size(36.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+        if (leadingContent != null) {
+            leadingContent()
+        } else if (icon != null) {
+            Surface(
+                modifier = Modifier.size(36.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

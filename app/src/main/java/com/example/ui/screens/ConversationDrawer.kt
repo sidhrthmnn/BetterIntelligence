@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -17,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -136,25 +139,7 @@ internal fun ConversationDrawer(chat: ChatViewModel, selected: AppTab, navigate:
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Pinned Footer Navigation (always visible without scrolling)
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                listOf(
-                    Triple(AppTab.MODELS, "Models", Icons.Default.Memory),
-                    Triple(AppTab.CONNECT, "Connected apps", Icons.Default.Apps),
-                    Triple(AppTab.SETTINGS, "Settings", Icons.Default.Settings),
-                ).forEach { (tab, label, icon) ->
-                    DrawerNavRow(
-                        label = label,
-                        icon = icon,
-                        selected = selected == tab,
-                        onClick = { navigate(tab) },
-                        modifier = Modifier.testTag("nav_${tab.name}"),
-                    )
-                }
-            }
+            ConversationDrawerFooter(selected, navigate)
         }
     }
 
@@ -191,43 +176,49 @@ private fun DrawerHeading(text: String) = Text(
     color = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
+private data class DrawerDestination(
+    val tab: AppTab,
+    val label: String,
+    val icon: ImageVector,
+)
+
+private val drawerDestinations = listOf(
+    DrawerDestination(AppTab.MODELS, "Models", Icons.Default.Memory),
+    DrawerDestination(AppTab.CONNECT, "Connected apps", Icons.Default.Apps),
+    DrawerDestination(AppTab.SETTINGS, "Settings", Icons.Default.Settings),
+)
+
 @Composable
-private fun DrawerNavRow(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)) else null,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+internal fun ConversationDrawerFooter(selected: AppTab, navigate: (AppTab) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(19.dp),
-                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val scheme = MaterialTheme.colorScheme
+        val shape = RoundedCornerShape(12.dp)
+        drawerDestinations.forEach { (tab, label, icon) ->
+            val isSelected = selected == tab
+            Surface(
+                shape = shape,
+                color = if (isSelected) scheme.primaryContainer else Color.Transparent,
+                border = if (isSelected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.25f)) else null,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(shape)
+                    .testTag("nav_" + tab.name)
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { navigate(tab) }),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        modifier = Modifier.size(22.dp),
+                        tint = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

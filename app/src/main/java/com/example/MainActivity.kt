@@ -13,7 +13,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -26,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.chat.ChatViewModel
+import com.example.data.AppearanceMode
 import com.example.service.ModelDownloadQueue
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
@@ -51,11 +51,11 @@ class MainActivity : ComponentActivity() {
             val appearance by viewModel.appearance.collectAsState()
             LaunchedEffect(appearance) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = appearance == "LIGHT"
-                    isAppearanceLightNavigationBars = appearance == "LIGHT"
+                    isAppearanceLightStatusBars = appearance == AppearanceMode.LIGHT
+                    isAppearanceLightNavigationBars = appearance == AppearanceMode.LIGHT
                 }
             }
-            MyApplicationTheme(darkTheme = appearance != "LIGHT", amoled = appearance == "AMOLED") { MainAppContent(viewModel, chat) }
+            MyApplicationTheme(darkTheme = appearance == AppearanceMode.AMOLED) { MainAppContent(viewModel, chat) }
         }
     }
 }
@@ -119,10 +119,8 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                                     Icon(Icons.Default.EditNote, "New chat", tint = colors.text)
                                 }
                             }
-                            IconButton(onClick = { navigate(AppTab.SETTINGS) }) {
-                                Icon(Icons.Default.Settings, "Settings", tint = colors.text)
-                            }
                         },
+                        modifier = Modifier.testTag("chat_top_bar"),
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
                     )
                 } else {

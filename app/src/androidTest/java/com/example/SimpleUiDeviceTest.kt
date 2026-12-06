@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.chat.ChatViewModel
 import com.example.data.AiCoreRepository
+import com.example.data.AppearanceMode
 import com.example.data.ChatMessageEntity
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
@@ -70,7 +71,7 @@ class SimpleUiDeviceTest {
             val gapAfterReply = transcript.getUnclippedBoundsInRoot().bottom - answer.bottom
             assertTrue("The reply must hug the bottom of the transcript: $gapAfterReply", gapAfterReply in 0.dp..12.dp)
 
-            for (theme in listOf("LIGHT", "DARK", "AMOLED")) {
+            for (theme in AppearanceMode.entries) {
                 compose.runOnUiThread { vm.setAppearance(theme) }
                 compose.waitUntil(15_000) { vm.appearance.value == theme }
                 for ((screen, tag) in screens) {
@@ -82,7 +83,7 @@ class SimpleUiDeviceTest {
                         compose.onNodeWithTag("answer_actions").assertIsDisplayed()
                         compose.onAllNodesWithTag("bi_chat_avatar").assertCountEquals(1)
                     }
-                    capture("${theme.lowercase()}-${screen.name.lowercase()}.png")
+                    capture("${theme.name.lowercase()}-${screen.name.lowercase()}.png")
                 }
             }
             if (InstrumentationRegistry.getArguments().getString("reportFormLive") == "true") {

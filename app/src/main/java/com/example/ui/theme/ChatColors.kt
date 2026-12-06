@@ -47,41 +47,26 @@ private val light = ChatColors(
     sendTint = Color.White,
 )
 
-private val dark = ChatColors(
-    background = SlateDarkBg,
+private val amoled = ChatColors(
+    background = AmoledBg,
     text = SlateDarkTextPrimary,
     secondary = SlateDarkTextMuted,
     accent = BrandIndigoLight,
     questionStart = Color(0xFF261F3E),
     questionEnd = Color(0xFF1E243D),
-    answer = SlateDarkSurface,
-    answerInnerCard = SlateDarkCard,
-    citationBg = Color(0xFF251E3D),
+    answer = AmoledSurface,
+    answerInnerCard = AmoledCard,
+    citationBg = Color(0xFF1F1936),
     citationText = Color(0xFFE6DDFF),
-    divider = SlateDarkBorder,
-    outline = SlateDarkBorderLight,
-    control = SlateDarkSurface,
-    plus = SlateDarkCard,
+    divider = AmoledBorder,
+    outline = AmoledBorder,
+    control = AmoledSurface,
+    plus = AmoledCard,
     sendStart = SendGradientStartDark,
     sendEnd = SendGradientEndDark,
     sendTint = Color.White,
 )
 
 @Composable
-internal fun chatColors(): ChatColors {
-    val background = MaterialTheme.colorScheme.background
-    return when {
-        background.luminance() > .5f -> light
-        background == Color.Black -> dark.copy(
-            background = Color.Black,
-            answer = AmoledSurface,
-            answerInnerCard = AmoledCard,
-            citationBg = Color(0xFF1F1936),
-            divider = AmoledBorder,
-            control = AmoledSurface,
-            plus = AmoledCard,
-            outline = AmoledBorder,
-        )
-        else -> dark
-    }
-}
+internal fun chatColors(): ChatColors =
+    if (MaterialTheme.colorScheme.background.luminance() > .5f) light else amoled
