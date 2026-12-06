@@ -26,6 +26,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.cloud.CloudProviderState
 import com.example.data.ClientAppPolicyEntity
 import com.example.data.ConnectedAppPermissions
 import com.example.data.EnrolledAppHealth
@@ -34,6 +35,9 @@ import com.example.tasks.TaskModels
 import com.example.tasks.TaskType
 import com.example.ui.AiCoreViewModel
 import com.example.ui.AppTab
+import com.example.ui.components.ClientCloudConsent
+import com.example.ui.components.ClientCloudConsentDialog
+import com.example.ui.components.CloudProviderLogoTile
 import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.ScreenCard
 import com.example.ui.components.SectionLabel
@@ -53,7 +57,7 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
     val activity by viewModel.taskActivity.collectAsState(initial = emptyList())
     val models by viewModel.allModels.collectAsState()
     val cloudSettings by viewModel.cloudSettings.collectAsState()
-    val activeCloud = cloudSettings.activeCloudOrNull()
+    val configuredCloud = remember(cloudSettings) { cloudSettings.configuredProviders() }
     val installed = remember(models) { models.filter { it.isInstalled } }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -73,26 +77,31 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val preparing = activeCloud == null && (loading > 0 || preparation.preparing || work?.phase in setOf("LOADING", "LOADING_MODEL"))
+    val pending = policies.filter { !it.isWhitelisted && !it.isBlocked }
+    val connected = policies.filter { it.isWhitelisted && !it.isBlocked }
+    val blocked = policies.filter { it.isBlocked }
+    val connectedCloudCount = remember(connected, cloudSettings) {
+        connected.count { cloudSettings.assignedCloudFor(it.packageName) != null }
+    }
+
+    val preparing = loading > 0 || preparation.preparing || work?.phase in setOf("LOADING", "LOADING_MODEL")
+    val runningCloud = work?.let { cloudSettings.assignedCloudFor(it.packageName) != null } == true
     val status = when {
-        activeCloud != null && work != null -> "Working on a request"
-        activeCloud != null -> "Ready · Cloud"
+        runningCloud -> "Working · Cloud"
         preparing -> "Loading local AI"
         work != null || telemetry.isRunning -> "Working on a request"
         telemetry.isModelLoaded -> "Ready"
         preparation.phase == "LOW_MEMORY" -> "More free memory needed"
         active != null -> "Ready to load when needed"
+        connectedCloudCount > 0 -> "Cloud assigned"
         else -> "Choose a model"
     }
     val statusTone = when {
-        preparing || work != null || (activeCloud == null && telemetry.isRunning) -> StatusTone.PRIMARY
-        activeCloud != null || telemetry.isModelLoaded || active != null -> StatusTone.SUCCESS
+        preparing || work != null || telemetry.isRunning -> StatusTone.PRIMARY
+        telemetry.isModelLoaded || active != null || connectedCloudCount > 0 -> StatusTone.SUCCESS
         preparation.phase == "LOW_MEMORY" -> StatusTone.WARNING
         else -> StatusTone.NEUTRAL
     }
-    val pending = policies.filter { !it.isWhitelisted && !it.isBlocked }
-    val connected = policies.filter { it.isWhitelisted && !it.isBlocked }
-    val blocked = policies.filter { it.isBlocked }
 
     PullToRefreshBox(
         isRefreshing = snapshot.refreshing,
@@ -114,9 +123,12 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Connected runtime", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                activeCloud?.let { "${it.first.provider.shortName} · ${it.second}" }
-                                    ?: active?.name?.substringBefore(" · ")
-                                    ?: "No active model selected",
+                                active?.name?.substringBefore(" · ")
+                                    ?: if (connectedCloudCount > 0) {
+                                        "$connectedCloudCount ${if (connectedCloudCount == 1) "app" else "apps"} using cloud · Local standby"
+                                    } else {
+                                        "No active model selected"
+                                    },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -133,6 +145,7 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
                     } else if (snapshot.lastCheckedAt > 0L) {
                         val parts = buildList {
                             add("${connected.size} connected")
+                            if (connectedCloudCount > 0) add("$connectedCloudCount cloud")
                             add("${snapshot.connectedSystemCount} system")
                             if (snapshot.detectedApps.isNotEmpty()) add("${snapshot.detectedApps.size} detected")
                         }
@@ -143,12 +156,12 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
                             modifier = Modifier.testTag("connect_summary"),
                         )
                     }
-                    if (activeCloud == null && active == null && !preparing && work == null && !telemetry.isModelLoaded) {
+                    if (active == null && !preparing && work == null && !telemetry.isModelLoaded) {
                         FilledTonalButton(
                             onClick = { viewModel.selectTab(AppTab.MODELS) },
                             shape = RoundedCornerShape(12.dp)
                         ) { Text("Open Models") }
-                    } else if (activeCloud == null && active != null && !telemetry.isModelLoaded && !preparing && work == null) {
+                    } else if (active != null && !telemetry.isModelLoaded && !preparing && work == null) {
                         FilledTonalButton(
                             onClick = { viewModel.prepareConnectedRuntime() },
                             modifier = Modifier.testTag("connect_load_model"),
@@ -159,7 +172,16 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
             }
             if (pending.isNotEmpty()) item { SectionLabel("Requests") }
             items(pending, key = { it.packageName }) { policy ->
-                AppAccessCard(policy, viewModel, installed, false, null, snapshot.enrolledHealth[policy.packageName])
+                AppAccessCard(
+                    policy = policy,
+                    viewModel = viewModel,
+                    installedModels = installed,
+                    configuredCloud = configuredCloud,
+                    assignedCloud = cloudSettings.assignedCloudFor(policy.packageName),
+                    running = false,
+                    lastStatus = null,
+                    health = snapshot.enrolledHealth[policy.packageName],
+                )
             }
             if (connected.isNotEmpty()) item { SectionLabel("Allowed") }
             items(connected, key = { it.packageName }) { policy ->
@@ -168,6 +190,8 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
                     policy = policy,
                     viewModel = viewModel,
                     installedModels = installed,
+                    configuredCloud = configuredCloud,
+                    assignedCloud = cloudSettings.assignedCloudFor(policy.packageName),
                     running = work?.packageName == policy.packageName,
                     lastStatus = last?.status,
                     health = snapshot.enrolledHealth[policy.packageName],
@@ -179,7 +203,16 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
             }
             if (blocked.isNotEmpty()) item { SectionLabel("Blocked") }
             items(blocked, key = { it.packageName }) { policy ->
-                AppAccessCard(policy, viewModel, installed, false, null, snapshot.enrolledHealth[policy.packageName])
+                AppAccessCard(
+                    policy = policy,
+                    viewModel = viewModel,
+                    installedModels = installed,
+                    configuredCloud = configuredCloud,
+                    assignedCloud = cloudSettings.assignedCloudFor(policy.packageName),
+                    running = false,
+                    lastStatus = null,
+                    health = snapshot.enrolledHealth[policy.packageName],
+                )
             }
             if (policies.isEmpty() && snapshot.detectedApps.isEmpty()) item {
                 ScreenCard {
@@ -232,11 +265,14 @@ private fun AppAccessCard(
     policy: ClientAppPolicyEntity,
     viewModel: AiCoreViewModel,
     installedModels: List<com.example.data.ModelEntity>,
+    configuredCloud: List<CloudProviderState>,
+    assignedCloud: Pair<CloudProviderState, String>?,
     running: Boolean,
     lastStatus: String?,
     health: EnrolledAppHealth?,
 ) {
     var expanded by rememberSaveable(policy.packageName) { mutableStateOf(false) }
+    var pendingCloudConsent by remember { mutableStateOf<ClientCloudConsent?>(null) }
     val textModels = installedModels.filter { TaskType.TEXT_GENERATION in TaskModels.capabilities(it) }
     val connected = policy.isWhitelisted && !policy.isBlocked
     val fullAccess = ConnectedAppPermissions.isFull(policy)
@@ -269,6 +305,7 @@ private fun AppAccessCard(
                     Text(policy.appName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val (badgeText, badgeTone) = when {
                         policy.isBlocked -> "Blocked" to StatusTone.ERROR
+                        running && assignedCloud != null -> "Using cloud AI" to StatusTone.PRIMARY
                         running -> "Using local AI" to StatusTone.PRIMARY
                         fullAccess -> "Connected" to StatusTone.SUCCESS
                         connected -> "Limited access" to StatusTone.WARNING
@@ -353,7 +390,9 @@ private fun AppAccessCard(
                 val model = textModels.find { it.id == policy.primaryModelId }?.name?.substringBefore(" · ")
                 if (policy.allowInference) {
                     Text(
-                        model ?: "Automatic model",
+                        assignedCloud?.let { "${it.first.provider.shortName} · ${it.second} · Cloud" }
+                            ?: model
+                            ?: "Automatic local model",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -380,18 +419,37 @@ private fun AppAccessCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(policy.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (connected) {
-                    ModelSelectionRow(
-                        label = "Preferred text model",
+                    PreferredModelSelectionRow(
+                        packageName = policy.packageName,
                         selectedId = policy.primaryModelId,
+                        assignedCloud = assignedCloud,
                         models = textModels,
-                        onSelect = { viewModel.updateClientPrimaryModel(policy, it) }
+                        configuredCloud = configuredCloud,
+                        onSelectLocal = { viewModel.updateClientPrimaryModel(policy, it) },
+                        onSelectCloud = { pState ->
+                            pendingCloudConsent = ClientCloudConsent(
+                                appName = policy.appName,
+                                packageName = policy.packageName,
+                                provider = pState.provider,
+                                model = pState.selectedModel,
+                                endpoint = pState.effectiveBaseUrl,
+                            )
+                        },
                     )
                     ModelSelectionRow(
                         label = "Fallback text model",
+                        defaultLabel = if (assignedCloud != null) "None" else "Default",
                         selectedId = policy.fallbackModelId,
                         models = textModels,
                         onSelect = { viewModel.updateClientFallbackModel(policy, it) }
                     )
+                    if (assignedCloud != null) {
+                        Text(
+                            "Local model used only if cloud fails or is offline.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text("Requests per minute: ${policy.rateLimitPerMin}", style = MaterialTheme.typography.bodyMedium)
                     Slider(
                         value = policy.rateLimitPerMin.toFloat().coerceIn(1f, 120f),
@@ -413,6 +471,16 @@ private fun AppAccessCard(
                 }
             }
         }
+    }
+    pendingCloudConsent?.let { consent ->
+        ClientCloudConsentDialog(
+            consent = consent,
+            onConfirm = {
+                viewModel.assignClientCloudModel(policy, consent.provider, consent.endpoint)
+                pendingCloudConsent = null
+            },
+            onDismiss = { pendingCloudConsent = null },
+        )
     }
 }
 
@@ -493,14 +561,84 @@ private fun DetectedAppCard(
 }
 
 @Composable
+private fun PreferredModelSelectionRow(
+    packageName: String,
+    selectedId: Long?,
+    assignedCloud: Pair<CloudProviderState, String>?,
+    models: List<com.example.data.ModelEntity>,
+    configuredCloud: List<CloudProviderState>,
+    onSelectLocal: (Long?) -> Unit,
+    onSelectCloud: (CloudProviderState) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val currentName = assignedCloud?.let { "${it.first.provider.shortName} · ${it.second}" }
+        ?: selectedId?.let { id -> models.find { it.id == id }?.name?.substringBefore(" · ") }
+        ?: "Default (Local)"
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Preferred text model", style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f, fill = false)) {
+            TextButton(
+                onClick = { expanded = true },
+                modifier = Modifier.widthIn(max = 200.dp).testTag("preferred_model_$packageName"),
+            ) {
+                Text(currentName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenuItem(
+                    text = { Text("Default (Local)") },
+                    onClick = { onSelectLocal(null); expanded = false }
+                )
+                models.forEach { model ->
+                    DropdownMenuItem(
+                        text = { Text(model.name.substringBefore(" · ")) },
+                        onClick = { onSelectLocal(model.id); expanded = false }
+                    )
+                }
+                if (configuredCloud.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "Cloud models",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        enabled = false,
+                        onClick = {},
+                    )
+                    configuredCloud.forEach { pState ->
+                        DropdownMenuItem(
+                            text = { Text("${pState.provider.shortName} · ${pState.selectedModel}") },
+                            leadingIcon = { CloudProviderLogoTile(pState.provider, size = 22.dp) },
+                            modifier = Modifier.testTag("assign_cloud_${packageName}_${pState.provider.name}"),
+                            onClick = {
+                                expanded = false
+                                onSelectCloud(pState)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModelSelectionRow(
     label: String,
+    defaultLabel: String = "Default",
     selectedId: Long?,
     models: List<com.example.data.ModelEntity>,
     onSelect: (Long?) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val currentName = if (selectedId == null) "Default" else (models.find { it.id == selectedId }?.name?.substringBefore(" · ") ?: "Default")
+    val currentName = if (selectedId == null) defaultLabel else (models.find { it.id == selectedId }?.name?.substringBefore(" · ") ?: defaultLabel)
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -510,7 +648,7 @@ private fun ModelSelectionRow(
         Box {
             TextButton(onClick = { expanded = true }) { Text(currentName) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(text = { Text("Default") }, onClick = { onSelect(null); expanded = false })
+                DropdownMenuItem(text = { Text(defaultLabel) }, onClick = { onSelect(null); expanded = false })
                 models.forEach { model ->
                     DropdownMenuItem(
                         text = { Text(model.name.substringBefore(" · ")) },

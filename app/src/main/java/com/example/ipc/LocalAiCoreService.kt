@@ -81,23 +81,24 @@ class LocalAiCoreService : Service() {
     private val binder = object : ILocalAiCoreService.Stub() {
 
         override fun isModelLoaded(): Boolean {
-            enforceCallerPermission()
-            return repository.engine.isReady()
+            val pkg = getCallingPackageName()
+            return repository.assignedClientCloud(pkg) != null || repository.engine.isReady()
         }
 
         override fun getActiveModelName(): String {
-            enforceCallerPermission()
-            return repository.engine.activeModelName
+            val pkg = getCallingPackageName()
+            return repository.assignedClientCloud(pkg)?.let { "${it.first.provider.shortName} · ${it.second}" }
+                ?: repository.engine.activeModelName
         }
 
         override fun getActiveModelQuantization(): String {
-            enforceCallerPermission()
-            return repository.engine.activeQuantization
+            val pkg = getCallingPackageName()
+            return if (repository.assignedClientCloud(pkg) != null) "Cloud API" else repository.engine.activeQuantization
         }
 
         override fun getActiveContextSize(): Int {
-            enforceCallerPermission()
-            return repository.engine.activeContextLength
+            val pkg = getCallingPackageName()
+            return if (repository.assignedClientCloud(pkg) != null) 16384 else repository.engine.activeContextLength
         }
 
         override fun generateTextSync(
@@ -117,23 +118,57 @@ class LocalAiCoreService : Service() {
                 return "Security Error: $reason"
             }
 
+            val usingCloud = repository.assignedClientCloud(callingPackage) != null
             val startTime = System.currentTimeMillis()
-            val result = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
-                val selected = repository.prepareClientInference(callingPackage)
-                val finalSystemPrompt = repository.buildClientSystemPrompt(callingPackage, safeSystemPrompt)
-                repository.engine.generateSync(
-                    safePrompt,
-                    GenerationParams(
-                        temperature = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else 0.7f,
-                        maxTokens = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 256,
-                        contextSize = selected.effectiveContext,
-                        systemPrompt = finalSystemPrompt.ifBlank { null }
-                    )
-                )
-            } }
+            val result = try {
+                runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
+                    val finalSystemPrompt = repository.buildClientSystemPrompt(callingPackage, safeSystemPrompt)
+                    val temp = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else 0.7f
+                    val maxOut = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 256
+                    if (usingCloud) {
+                        repository.runClientCloudOrExplicitFallback(
+                            pkg = callingPackage,
+                            cloudAction = {
+                                repository.generateClientCloudText(
+                                    pkg = callingPackage,
+                                    prompt = safePrompt,
+                                    systemPrompt = finalSystemPrompt,
+                                    temperature = temp,
+                                    maxTokens = maxOut
+                                ).text
+                            },
+                            localFallbackAction = { selected ->
+                                repository.engine.generateSync(
+                                    safePrompt,
+                                    GenerationParams(
+                                        temperature = temp,
+                                        maxTokens = maxOut,
+                                        contextSize = selected.effectiveContext,
+                                        systemPrompt = finalSystemPrompt.ifBlank { null }
+                                    )
+                                )
+                            }
+                        )
+                    } else {
+                        val selected = repository.prepareClientInference(callingPackage)
+                        repository.engine.generateSync(
+                            safePrompt,
+                            GenerationParams(
+                                temperature = temp,
+                                maxTokens = maxOut,
+                                contextSize = selected.effectiveContext,
+                                systemPrompt = finalSystemPrompt.ifBlank { null }
+                            )
+                        )
+                    }
+                } }
+            } catch (e: ClientRequestFailure) {
+                logCall(callingPackage, callingUid, "SYNC", safePrompt, e.message.orEmpty(), System.currentTimeMillis() - startTime, 0f, 0, e.status)
+                return "Error: ${e.message ?: "Inference failed"}"
+            }
             val latency = System.currentTimeMillis() - startTime
-            val approxTokens = repository.engine.telemetry.value.completionTokens
-            val tokPerSec = repository.engine.telemetry.value.tokensPerSecond
+            val approxTokens = if (usingCloud) 0 else repository.engine.telemetry.value.completionTokens
+            val tokPerSec = if (usingCloud) 0f else repository.engine.telemetry.value.tokensPerSecond
 
             logCall(callingPackage, callingUid, "SYNC", safePrompt, result, latency, tokPerSec, approxTokens, "SUCCESS")
             return result
@@ -156,23 +191,59 @@ class LocalAiCoreService : Service() {
                 try {
                     val (result, elapsed, end) = repository.runLegacyClient(pkg) {
                         val safePrompt = sanitizeInput(prompt)
-                        val selected = repository.prepareClientInference(pkg)
                         val finalSystemPrompt = repository.buildClientSystemPrompt(pkg, sanitizeInput(systemPrompt))
-                        val params = GenerationParams(
-                            temperature = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else .7f,
-                            topP = if (topP.isFinite() && topP > 0) topP.coerceIn(.1f, 1f) else .9f,
-                            maxTokens = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 512,
-                            contextSize = selected.effectiveContext,
-                            systemPrompt = finalSystemPrompt.ifBlank { null }
-                        )
+                        val temp = if (temperature.isFinite()) temperature.coerceIn(0f, 2f) else .7f
+                        val boundedTopP = if (topP.isFinite() && topP > 0) topP.coerceIn(.1f, 1f) else .9f
+                        val maxOut = if (maxTokens > 0) maxTokens.coerceIn(1, 4096) else 512
                         val started = android.os.SystemClock.elapsedRealtime()
                         var sequence = 0
-                        val result = repository.engine.generateTaskText(safePrompt, params) { delta ->
-                            callback.onToken(delta, sequence++)
+                        if (repository.assignedClientCloud(pkg) != null) {
+                            var fellBack = false
+                            val result = repository.runClientCloudOrExplicitFallback(
+                                pkg = pkg,
+                                canFallback = { sequence == 0 },
+                                cloudAction = {
+                                    repository.generateClientCloudText(
+                                        pkg = pkg,
+                                        prompt = safePrompt,
+                                        systemPrompt = finalSystemPrompt,
+                                        temperature = temp,
+                                        maxTokens = maxOut
+                                    ) { delta -> callback.onToken(delta, sequence++) }.text
+                                },
+                                localFallbackAction = { selected ->
+                                    fellBack = true
+                                    repository.engine.generateTaskText(
+                                        safePrompt,
+                                        GenerationParams(
+                                            temperature = temp,
+                                            topP = boundedTopP,
+                                            maxTokens = maxOut,
+                                            contextSize = selected.effectiveContext,
+                                            systemPrompt = finalSystemPrompt.ifBlank { null }
+                                        )
+                                    ) { delta -> callback.onToken(delta, sequence++) }
+                                }
+                            )
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            val end = if (fellBack) repository.engine.telemetry.value else com.example.engine.HardwareTelemetry()
+                            Triple(result, elapsed, end)
+                        } else {
+                            val selected = repository.prepareClientInference(pkg)
+                            val params = GenerationParams(
+                                temperature = temp,
+                                topP = boundedTopP,
+                                maxTokens = maxOut,
+                                contextSize = selected.effectiveContext,
+                                systemPrompt = finalSystemPrompt.ifBlank { null }
+                            )
+                            val result = repository.engine.generateTaskText(safePrompt, params) { delta ->
+                                callback.onToken(delta, sequence++)
+                            }
+                            val end = repository.engine.telemetry.value
+                            val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                            Triple(result, elapsed, end)
                         }
-                        val end = repository.engine.telemetry.value
-                        val elapsed = android.os.SystemClock.elapsedRealtime() - started
-                        Triple(result, elapsed, end)
                     }
                     streams.remove(uid, requestJob)
                     runCatching { callback.onComplete(result, elapsed, end.tokensPerSecond, end.promptTokens, end.completionTokens) }
@@ -190,7 +261,7 @@ class LocalAiCoreService : Service() {
                     runCatching { callback.onError(code, e.message.orEmpty()) }
                 } catch (_: Exception) {
                     streams.remove(uid, requestJob)
-                    runCatching { callback.onError(500, "Local inference failed") }
+                    runCatching { callback.onError(500, "Inference failed") }
                 }
             }
             if (streams.putIfAbsent(uid, job) != null) {
@@ -235,13 +306,28 @@ class LocalAiCoreService : Service() {
                 return "Security Error: $reason"
             }
 
+            val usingCloud = repository.assignedClientCloud(callingPackage) != null
+            val boundedWords = if (maxWords > 0) maxWords.coerceIn(10, 500) else 60
             val startTime = System.currentTimeMillis()
-            val summary = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
-                repository.prepareClientInference(callingPackage)
-                repository.engine.summarize(safeText, if (maxWords > 0) maxWords.coerceIn(10, 500) else 60)
-            } }
+            val summary = try {
+                runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
+                    if (usingCloud) {
+                        repository.runClientCloudOrExplicitFallback(
+                            pkg = callingPackage,
+                            cloudAction = { repository.summarizeClientCloud(callingPackage, safeText, boundedWords) },
+                            localFallbackAction = { repository.engine.summarize(safeText, boundedWords) }
+                        )
+                    } else {
+                        repository.prepareClientInference(callingPackage)
+                        repository.engine.summarize(safeText, boundedWords)
+                    }
+                } }
+            } catch (e: ClientRequestFailure) {
+                logCall(callingPackage, callingUid, "SUMMARIZE", safeText, e.message.orEmpty(), System.currentTimeMillis() - startTime, 0f, 0, e.status)
+                return "Error: ${e.message ?: "Summarization failed"}"
+            }
             val latency = System.currentTimeMillis() - startTime
-            logCall(callingPackage, callingUid, "SUMMARIZE", safeText, summary, latency, repository.engine.telemetry.value.tokensPerSecond, repository.engine.telemetry.value.completionTokens, "SUCCESS")
+            logCall(callingPackage, callingUid, "SUMMARIZE", safeText, summary, latency, if (usingCloud) 0f else repository.engine.telemetry.value.tokensPerSecond, if (usingCloud) 0 else repository.engine.telemetry.value.completionTokens, "SUCCESS")
             return summary
         }
 
@@ -257,13 +343,27 @@ class LocalAiCoreService : Service() {
                 return "Security Error: $reason"
             }
 
+            val usingCloud = repository.assignedClientCloud(callingPackage) != null
             val startTime = System.currentTimeMillis()
-            val result = runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
-                repository.prepareClientInference(callingPackage)
-                repository.engine.classify(safeText, labels)
-            } }
+            val result = try {
+                runBlocking(Dispatchers.Default) { runOwnedLegacy(callingPackage, callingUid) {
+                    if (usingCloud) {
+                        repository.runClientCloudOrExplicitFallback(
+                            pkg = callingPackage,
+                            cloudAction = { repository.classifyClientCloud(callingPackage, safeText, labels) },
+                            localFallbackAction = { repository.engine.classify(safeText, labels) }
+                        )
+                    } else {
+                        repository.prepareClientInference(callingPackage)
+                        repository.engine.classify(safeText, labels)
+                    }
+                } }
+            } catch (e: ClientRequestFailure) {
+                logCall(callingPackage, callingUid, "CLASSIFY", safeText, e.message.orEmpty(), System.currentTimeMillis() - startTime, 0f, 0, e.status)
+                return "Error: ${e.message ?: "Classification failed"}"
+            }
             val latency = System.currentTimeMillis() - startTime
-            logCall(callingPackage, callingUid, "CLASSIFY", safeText, result, latency, repository.engine.telemetry.value.tokensPerSecond, repository.engine.telemetry.value.completionTokens, "SUCCESS")
+            logCall(callingPackage, callingUid, "CLASSIFY", safeText, result, latency, if (usingCloud) 0f else repository.engine.telemetry.value.tokensPerSecond, if (usingCloud) 0 else repository.engine.telemetry.value.completionTokens, "SUCCESS")
             return result
         }
 
@@ -322,10 +422,34 @@ class LocalAiCoreService : Service() {
         }
 
         override fun extractStructuredJson(text: String?, schemaKeys: Array<String>?): String =
-            runAuthorized("STRUCTURED_JSON") { repository.engine.extractStructuredJson(sanitizeInput(text), schemaKeys ?: emptyArray()) }
+            runAuthorized("STRUCTURED_JSON") { pkg ->
+                val cleanText = sanitizeInput(text)
+                val keys = schemaKeys ?: emptyArray()
+                if (repository.assignedClientCloud(pkg) != null) {
+                    repository.runClientCloudOrExplicitFallback(
+                        pkg = pkg,
+                        cloudAction = { repository.extractClientCloudJson(pkg, cleanText, keys) },
+                        localFallbackAction = { repository.engine.extractStructuredJson(cleanText, keys) }
+                    )
+                } else {
+                    repository.engine.extractStructuredJson(cleanText, keys)
+                }
+            }
 
         override fun routeIntent(utterance: String?, candidateRoutes: Array<String>?): String =
-            runAuthorized("STRUCTURED_JSON") { repository.engine.routeIntent(sanitizeInput(utterance), candidateRoutes ?: emptyArray()) }
+            runAuthorized("STRUCTURED_JSON") { pkg ->
+                val cleanUtterance = sanitizeInput(utterance)
+                val routes = candidateRoutes ?: emptyArray()
+                if (repository.assignedClientCloud(pkg) != null) {
+                    repository.runClientCloudOrExplicitFallback(
+                        pkg = pkg,
+                        cloudAction = { repository.routeClientCloudIntent(pkg, cleanUtterance, routes) },
+                        localFallbackAction = { repository.engine.routeIntent(cleanUtterance, routes) }
+                    )
+                } else {
+                    repository.engine.routeIntent(cleanUtterance, routes)
+                }
+            }
 
         override fun storeSharedMemory(title: String?, content: String?, category: String?): Boolean {
             val pkg = getCallingPackageName()
@@ -335,12 +459,10 @@ class LocalAiCoreService : Service() {
             }
         }
 
-        override fun querySharedMemoriesJson(query: String?, limit: Int): String {
-            val pkg = getCallingPackageName()
-            return runAuthorized("READ_MEMORY", inference = false) {
+        override fun querySharedMemoriesJson(query: String?, limit: Int): String =
+            runAuthorized("READ_MEMORY", inference = false) { pkg ->
                 repository.querySharedMemoriesAsJson(pkg, query.orEmpty(), limit)
             }
-        }
     }
 
     private fun routerCall(call: suspend (String, TaskRouter) -> Bundle): Bundle {
@@ -348,16 +470,22 @@ class LocalAiCoreService : Service() {
         return runBlocking(Dispatchers.IO) { call(pkg, taskRouter.value) }
     }
 
-    private fun runAuthorized(scope: String, inference: Boolean = true, block: suspend () -> String): String {
+    private fun runAuthorized(scope: String, inference: Boolean = true, block: suspend (String) -> String): String {
         val pkg = getCallingPackageName()
         val uid = Binder.getCallingUid()
         val (allowed, reason) = runBlocking { repository.checkSecurityAndRateLimit(pkg, scope) }
         if (!allowed) return org.json.JSONObject().put("error", reason).toString()
         return runBlocking(Dispatchers.Default) {
-            if (!inference) block()
-            else runOwnedLegacy(pkg, uid, scope) {
-                repository.prepareClientInference(pkg)
-                block()
+            try {
+                if (!inference) block(pkg)
+                else runOwnedLegacy(pkg, uid, scope) {
+                    if (repository.assignedClientCloud(pkg) == null) {
+                        repository.prepareClientInference(pkg)
+                    }
+                    block(pkg)
+                }
+            } catch (e: ClientRequestFailure) {
+                org.json.JSONObject().put("error", e.message ?: "Request failed").toString()
             }
         }
     }

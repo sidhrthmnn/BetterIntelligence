@@ -185,6 +185,12 @@ sealed interface ActiveModelSelection {
     data class Cloud(val provider: CloudProviderId, val modelId: String) : ActiveModelSelection
 }
 
+data class ClientCloudAssignment(
+    val packageName: String,
+    val provider: CloudProviderId,
+    val confirmedEndpoint: String
+)
+
 data class CloudProviderState(
     val provider: CloudProviderId,
     val hasApiKey: Boolean = false,
@@ -211,7 +217,8 @@ data class CloudSettingsState(
     val activeSelection: ActiveModelSelection = ActiveModelSelection.Local,
     val providers: Map<CloudProviderId, CloudProviderState> =
         CloudProviderId.entries.associateWith { CloudProviderState(it) },
-    val cloudWebSearchDefault: Boolean = false
+    val cloudWebSearchDefault: Boolean = false,
+    val clientAssignments: Map<String, ClientCloudAssignment> = emptyMap()
 ) {
     fun providerState(provider: CloudProviderId): CloudProviderState =
         providers[provider] ?: CloudProviderState(provider)
@@ -222,6 +229,20 @@ data class CloudSettingsState(
         val model = cloud.modelId.ifBlank { state.selectedModel }
         return if (state.hasApiKey && model.isNotBlank() && state.effectiveBaseUrl.isNotBlank()) {
             state.copy(selectedModel = model) to model
+        } else {
+            null
+        }
+    }
+
+    fun assignedCloudFor(packageName: String): Pair<CloudProviderState, String>? {
+        val assignment = clientAssignments[packageName] ?: return null
+        val state = providerState(assignment.provider)
+        val model = state.selectedModel.trim()
+        return if (state.hasApiKey && model.isNotBlank() &&
+            state.effectiveBaseUrl.isNotBlank() &&
+            state.effectiveBaseUrl == assignment.confirmedEndpoint
+        ) {
+            state to model
         } else {
             null
         }

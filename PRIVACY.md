@@ -5,7 +5,7 @@ Public policy: https://haveanidea.co/better-intelligence/privacy/
 
 ## Local models and connected apps
 
-On-device AI uses downloaded or imported models and does not send inference requests to cloud providers. Connected-app requests, selected-text polishing, and any permitted memory used by connected apps are processed on-device, even if cloud chat is active. Connected apps use Android identity checks and your explicit grants, which you can revoke. Connected apps cannot read your Better Intelligence chat history or attachments. Their own privacy policies apply to what they do with results.
+On-device AI uses downloaded or imported models and does not send inference requests to cloud providers by default. Connected-app requests, selected-text polishing, and any permitted memory used by connected apps are processed on-device, even if cloud chat is active in Better Intelligence. If you configure a cloud API key and explicitly assign that cloud model to a specific connected app (after reviewing its destination notice), requests from that app use the assigned cloud provider while unassigned apps remain on-device. Connected apps use Android identity checks and your explicit grants, which you can revoke at any time; deleting an API key, changing its endpoint, or revoking an app reverts it to local models. Connected apps cannot read your Better Intelligence chat history or attachments. Their own privacy policies apply to what they do with results.
 
 Chats, drafts, local memory, settings, and grants are stored in private app storage. Delete chats from the conversation drawer and manage memory or revoke grants in Settings. Model files and credentials are excluded from Android backup. Android's backup settings apply to other eligible app data.
 

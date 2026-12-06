@@ -54,12 +54,13 @@ class AiBrainContentProvider : ContentProvider() {
         return try { when (uriMatcher.match(uri)) {
             MATCH_STATUS -> {
                 val cursor = MatrixCursor(arrayOf("status", "active_model", "quantization", "context_length", "authority"))
+                val cloud = repo.assignedClientCloud(callingPkg)
                 cursor.addRow(
                     arrayOf<Any?>(
                         LocalAiAccess(requireNotNull(context), repo).status().getString("status"),
-                        repo.engine.activeModelName,
-                        repo.engine.activeQuantization,
-                        repo.engine.activeContextLength,
+                        cloud?.let { "${it.first.provider.shortName} · ${it.second}" } ?: repo.engine.activeModelName,
+                        if (cloud != null) "Cloud API" else repo.engine.activeQuantization,
+                        if (cloud != null) 16384 else repo.engine.activeContextLength,
                         AUTHORITY
                     )
                 )
@@ -77,16 +78,8 @@ class AiBrainContentProvider : ContentProvider() {
                     return cursor
                 }
 
-                val output = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "INFERENCE") {
-                    repo.prepareClientInference(callingPkg, 1024)
-                    val effectiveSystem = repo.buildClientSystemPrompt(callingPkg, systemPrompt)
-                    repo.engine.generateSync(
-                        prompt,
-                        GenerationParams(systemPrompt = effectiveSystem, maxTokens = 256)
-                    )
-                } }
+                val (output, modelName) = executeGenerate(repo, callingPkg, prompt, systemPrompt)
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(10L)
-                val modelName = repo.engine.activeModelName
                 logProviderCall(repo, callingPkg, callingUid, "PROVIDER_QUERY", prompt, output, latency, "SUCCESS")
                 cursor.addRow(arrayOf<Any?>("SUCCESS", output, modelName, latency))
                 cursor
@@ -105,10 +98,7 @@ class AiBrainContentProvider : ContentProvider() {
                     return cursor
                 }
 
-                val json = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
-                    repo.prepareClientInference(callingPkg, 1024)
-                    repo.engine.extractStructuredJson(text, keys)
-                } }
+                val json = executeExtractJson(repo, callingPkg, text, keys)
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(8L)
                 logProviderCall(repo, callingPkg, callingUid, "JSON_EXTRACT", text, json, latency, "SUCCESS")
                 cursor.addRow(arrayOf<Any?>("SUCCESS", json, latency))
@@ -128,10 +118,7 @@ class AiBrainContentProvider : ContentProvider() {
                     return cursor
                 }
 
-                val routed = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
-                    repo.prepareClientInference(callingPkg, 1024)
-                    repo.engine.routeIntent(utterance, routes)
-                } }
+                val routed = executeRouteIntent(repo, callingPkg, utterance, routes)
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(6L)
                 logProviderCall(repo, callingPkg, callingUid, "INTENT_ROUTE", utterance, routed, latency, "SUCCESS")
                 cursor.addRow(arrayOf<Any?>("SUCCESS", routed, latency))
@@ -236,11 +223,7 @@ class AiBrainContentProvider : ContentProvider() {
                     result.putString("error", reason)
                     return result
                 }
-                val output = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "INFERENCE") {
-                    repo.prepareClientInference(callingPkg, 1024)
-                    val effectiveSystem = repo.buildClientSystemPrompt(callingPkg, systemPrompt)
-                    repo.engine.generateSync(prompt, GenerationParams(systemPrompt = effectiveSystem, maxTokens = 256))
-                } }
+                val (output, _) = executeGenerate(repo, callingPkg, prompt, systemPrompt)
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(10L)
                 logProviderCall(repo, callingPkg, callingUid, "PROVIDER_QUERY", prompt, output, latency, "SUCCESS")
                 result.putString("status", "SUCCESS")
@@ -258,10 +241,7 @@ class AiBrainContentProvider : ContentProvider() {
                     result.putString("error", reason)
                     return result
                 }
-                val json = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
-                    repo.prepareClientInference(callingPkg, 1024)
-                    repo.engine.extractStructuredJson(text, keys)
-                } }
+                val json = executeExtractJson(repo, callingPkg, text, keys)
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(8L)
                 logProviderCall(repo, callingPkg, callingUid, "JSON_EXTRACT", text, json, latency, "SUCCESS")
                 result.putString("status", "SUCCESS")
@@ -279,10 +259,7 @@ class AiBrainContentProvider : ContentProvider() {
                     result.putString("error", reason)
                     return result
                 }
-                val routed = runBlocking(Dispatchers.Default) { repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
-                    repo.prepareClientInference(callingPkg, 1024)
-                    repo.engine.routeIntent(utterance, routes)
-                } }
+                val routed = executeRouteIntent(repo, callingPkg, utterance, routes)
                 val latency = (System.currentTimeMillis() - startTime).coerceAtLeast(6L)
                 logProviderCall(repo, callingPkg, callingUid, "INTENT_ROUTE", utterance, routed, latency, "SUCCESS")
                 result.putString("status", "SUCCESS")
@@ -338,6 +315,88 @@ class AiBrainContentProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+
+    private fun executeGenerate(
+        repo: AiCoreRepository,
+        callingPkg: String,
+        prompt: String,
+        systemPrompt: String?
+    ): Pair<String, String> = runBlocking(Dispatchers.Default) {
+        repo.runLegacyClient(callingPkg, "INFERENCE") {
+            val effectiveSystem = repo.buildClientSystemPrompt(callingPkg, systemPrompt)
+            val assignedCloud = repo.assignedClientCloud(callingPkg)
+            if (assignedCloud != null) {
+                val cloudName = "${assignedCloud.first.provider.shortName} · ${assignedCloud.second}"
+                var usedFallbackModel: String? = null
+                val text = repo.runClientCloudOrExplicitFallback(
+                    pkg = callingPkg,
+                    requestedContext = 1024,
+                    cloudAction = {
+                        repo.generateClientCloudText(
+                            pkg = callingPkg,
+                            prompt = prompt,
+                            systemPrompt = effectiveSystem,
+                            maxTokens = 256
+                        ).text
+                    },
+                    localFallbackAction = { decision ->
+                        usedFallbackModel = decision.model?.name ?: repo.engine.activeModelName
+                        repo.engine.generateSync(
+                            prompt,
+                            GenerationParams(systemPrompt = effectiveSystem, maxTokens = 256, contextSize = decision.effectiveContext)
+                        )
+                    }
+                )
+                text to (usedFallbackModel ?: cloudName)
+            } else {
+                repo.prepareClientInference(callingPkg, 1024)
+                val output = repo.engine.generateSync(prompt, GenerationParams(systemPrompt = effectiveSystem, maxTokens = 256))
+                output to repo.engine.activeModelName
+            }
+        }
+    }
+
+    private fun executeExtractJson(
+        repo: AiCoreRepository,
+        callingPkg: String,
+        text: String,
+        keys: Array<String>
+    ): String = runBlocking(Dispatchers.Default) {
+        repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
+            if (repo.assignedClientCloud(callingPkg) != null) {
+                repo.runClientCloudOrExplicitFallback(
+                    pkg = callingPkg,
+                    requestedContext = 1024,
+                    cloudAction = { repo.extractClientCloudJson(callingPkg, text, keys) },
+                    localFallbackAction = { repo.engine.extractStructuredJson(text, keys) }
+                )
+            } else {
+                repo.prepareClientInference(callingPkg, 1024)
+                repo.engine.extractStructuredJson(text, keys)
+            }
+        }
+    }
+
+    private fun executeRouteIntent(
+        repo: AiCoreRepository,
+        callingPkg: String,
+        utterance: String,
+        routes: Array<String>
+    ): String = runBlocking(Dispatchers.Default) {
+        repo.runLegacyClient(callingPkg, "STRUCTURED_JSON") {
+            if (repo.assignedClientCloud(callingPkg) != null) {
+                repo.runClientCloudOrExplicitFallback(
+                    pkg = callingPkg,
+                    requestedContext = 1024,
+                    cloudAction = { repo.routeClientCloudIntent(callingPkg, utterance, routes) },
+                    localFallbackAction = { repo.engine.routeIntent(utterance, routes) }
+                )
+            } else {
+                repo.prepareClientInference(callingPkg, 1024)
+                repo.engine.routeIntent(utterance, routes)
+            }
+        }
+    }
 
     private fun resolveCallerPackage(): String {
         return LocalAiCaller.packageForUid(requireNotNull(context))

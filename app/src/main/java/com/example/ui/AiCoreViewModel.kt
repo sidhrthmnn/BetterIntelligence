@@ -180,7 +180,22 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         com.example.service.DownloadQueueStore(getApplication()).setNotificationsEnabled(value)
     }
     fun updateClientPrimaryModel(policy: ClientAppPolicyEntity, modelId: Long?) {
-        viewModelScope.launch { repository.updateConnectedPolicy(policy.packageName) { it.copy(primaryModelId = modelId) } }
+        viewModelScope.launch {
+            repository.clearClientCloud(policy.packageName)
+            repository.updateConnectedPolicy(policy.packageName) { it.copy(primaryModelId = modelId) }
+        }
+    }
+    fun assignClientCloudModel(policy: ClientAppPolicyEntity, provider: CloudProviderId, confirmedEndpoint: String) {
+        viewModelScope.launch {
+            runCatching {
+                repository.assignClientCloud(policy.packageName, provider, confirmedEndpoint)
+                repository.updateConnectedPolicy(policy.packageName) { it.copy(primaryModelId = null) }
+                val model = repository.assignedClientCloud(policy.packageName)?.second ?: provider.defaultModel
+                _userMessage.value = "${policy.appName} will use ${provider.shortName} · $model"
+            }.onFailure { err ->
+                _userMessage.value = err.message ?: "Configure ${provider.displayName} first."
+            }
+        }
     }
     fun updateClientFallbackModel(policy: ClientAppPolicyEntity, modelId: Long?) {
         viewModelScope.launch { repository.updateConnectedPolicy(policy.packageName) { it.copy(fallbackModelId = modelId) } }

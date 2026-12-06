@@ -17,26 +17,29 @@ import kotlinx.coroutines.runBlocking
 class LocalAiAccess(private val context: Context, private val repository: AiCoreRepository) {
     fun callerPackage(): String = LocalAiCaller.packageForUid(context)
 
-    fun capabilities(): Bundle {
-        val loaded = repository.engine.isReady()
+    fun capabilities(callerPkg: String? = null): Bundle {
+        val cloud = callerPkg?.let { repository.assignedClientCloud(it) }
+        val loaded = cloud != null || repository.engine.isReady()
         val activeMeta = repository.engine.activeMetadata.value
-        val arch = activeMeta?.architecture.orEmpty()
-        val catalogModel = if (loaded) ModelLibrary.inferenceModel(context, repository.engine.activeModelName) else null
+        val arch = if (cloud != null) "cloud" else activeMeta?.architecture.orEmpty()
+        val catalogModel = if (cloud == null && loaded) ModelLibrary.inferenceModel(context, repository.engine.activeModelName) else null
         val biMeta = catalogModel?.let { ModelLibrary.metadata(it) }
-        val thinkingCapable = loaded && (arch in setOf("qwen3", "qwen35", "gemma4", "smollm3", "lfm3") || biMeta?.reasoningProfiles?.contains("DEEP") == true)
-        val toolCapable = loaded && (arch in setOf("qwen3", "qwen35", "gemma4") || biMeta != null)
+        val thinkingCapable = (cloud != null) || (loaded && (arch in setOf("qwen3", "qwen35", "gemma4", "smollm3", "lfm3") || biMeta?.reasoningProfiles?.contains("DEEP") == true))
+        val toolCapable = (cloud != null) || (loaded && (arch in setOf("qwen3", "qwen35", "gemma4") || biMeta != null))
         val hasEmbeddings = LocalEmbeddingRanker(context).available()
         val caps = arrayListOf("chat", "summarization", "polish", "structured_json", "classification", "intent_routing", "evidence_reasoning")
         if (thinkingCapable) caps += "thinking"
         if (toolCapable) caps += "tool_calling"
         if (hasEmbeddings) caps += "embeddings"
         val profiles = ArrayList(if (thinkingCapable) listOf("FAST", "BALANCED", "DEEP") else listOf("FAST", "BALANCED"))
+        val activeName = cloud?.let { "${it.first.provider.shortName} · ${it.second}" }
+            ?: if (loaded) repository.engine.activeModelName else ""
         return Bundle().apply {
-            putString("active_model", if (loaded) repository.engine.activeModelName else "")
-            putString("active_model_developer", biMeta?.developer ?: "")
+            putString("active_model", activeName)
+            putString("active_model_developer", if (cloud != null) cloud.first.provider.displayName else (biMeta?.developer ?: ""))
             putString("active_model_version", biMeta?.version ?: "")
             putString("active_model_architecture", arch)
-            putString("active_model_release_status", biMeta?.releaseStatus ?: if (loaded) "CATALOG" else "NONE")
+            putString("active_model_release_status", if (cloud != null) "CLOUD" else (biMeta?.releaseStatus ?: if (loaded) "CATALOG" else "NONE"))
             putStringArrayList("supported_capabilities", caps)
             putStringArrayList("supported_reasoning_profiles", profiles)
             putBoolean("supports_polish", true)
@@ -51,13 +54,16 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
     fun status(binderTransport: Boolean = false): Bundle {
         val caller = callerPackage()
         val access = runBlocking(Dispatchers.IO) { repository.clientAccessStatus(caller) }
+        val cloud = repository.assignedClientCloud(caller)
+        val activeCloudName = cloud?.let { "${it.first.provider.shortName} · ${it.second}" }
         val preparation = repository.clientPreparation.state.value
-        val preparing = repository.clientPreparation.isPreparing
+        val preparing = cloud == null && repository.clientPreparation.isPreparing
         val work = repository.clientRequests.work.value
-        val loading = repository.isModelLoading || preparing || work?.phase in setOf("LOADING", "LOADING_MODEL")
-        val ready = repository.engine.isReady()
-        val working = work != null || repository.engine.telemetry.value.isRunning
+        val loading = cloud == null && (repository.isModelLoading || preparing || work?.phase in setOf("LOADING", "LOADING_MODEL"))
+        val ready = cloud != null || repository.engine.isReady()
+        val working = work != null || (cloud == null && repository.engine.telemetry.value.isRunning)
         val phase = when {
+            cloud != null -> if (work != null) "OTHER_REQUEST" else "READY"
             preparing -> if (preparation.phase == "LOADING_MODEL") "LOADING_MODEL" else "CHECKING_MEMORY"
             loading -> "LOADING_MODEL"
             working -> "OTHER_REQUEST"
@@ -65,24 +71,25 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
             preparation.failed -> preparation.phase
             else -> "MODEL_REQUIRED"
         }
-        return capabilities().apply {
+        return capabilities(caller).apply {
             putInt("api_version", 2)
-            putString("intelligence_engine", com.example.rustcore.RustIntelligence.mode.name)
+            putString("intelligence_engine", if (cloud != null) "CLOUD" else com.example.rustcore.RustIntelligence.mode.name)
             putBoolean("supports_polish", true)
             putString("polish_language", "en")
             putBoolean("model_loaded", ready)
             putBoolean("model_loading", loading)
-            putBoolean("supports_model_preparation", true)
+            putBoolean("supports_model_preparation", cloud == null)
             putString("activity", phase)
-            putString("target_model", if (preparing) preparation.model else repository.modelLoadingTarget)
-            putString("model_role", preparation.role)
-            putInt("effective_context", preparation.context)
-            if (phase == preparation.phase && preparation.failed) putString("error", preparation.error)
-            putString("active_model", if (ready) repository.engine.activeModelName else "")
+            putString("target_model", activeCloudName ?: if (preparing) preparation.model else repository.modelLoadingTarget)
+            putString("model_role", if (cloud != null) "CLOUD" else preparation.role)
+            putInt("effective_context", if (cloud != null) 16384 else preparation.context)
+            if (cloud == null && phase == preparation.phase && preparation.failed) putString("error", preparation.error)
+            putString("active_model", activeCloudName ?: if (ready) repository.engine.activeModelName else "")
             // TypeRight's provider API polls BUSY + model_loading. Binder clients
             // understand LOADING_MODEL. A warm model can accept short queued work.
             putString("status", when {
                 access != "READY" -> access
+                cloud != null -> "READY"
                 loading -> if (binderTransport) "LOADING_MODEL" else "BUSY"
                 ready -> "READY"
                 working -> "BUSY"
@@ -97,7 +104,9 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
     fun prepareModel(): Bundle {
         val caller = callerPackage()
         val access = runBlocking(Dispatchers.IO) { repository.clientAccessStatus(caller) }
-        if (access == "READY" && !repository.engine.isReady()) repository.clientPreparation.request()
+        if (access == "READY" && repository.assignedClientCloud(caller) == null && !repository.engine.isReady()) {
+            repository.clientPreparation.request()
+        }
         return status()
     }
 
@@ -115,9 +124,32 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
             if (!allowed) return@runBlocking failure(if (reason.startsWith("Rate limit")) "RATE_LIMITED" else "DENIED", reason)
             try {
                 repository.runLegacyClient(caller) {
-                    val selected = repository.prepareClientInference(caller)
-                    val params = PolishText.parameters(selected.effectiveContext, text)
-                    val output = repository.engine.generateSync(PolishText.prompt(text), params)
+                    val output = if (repository.assignedClientCloud(caller) != null) {
+                        val params = PolishText.parameters(4096, text)
+                        repository.runClientCloudOrExplicitFallback(
+                            pkg = caller,
+                            requestedContext = 2048,
+                            cloudAction = {
+                                repository.generateClientCloudText(
+                                    pkg = caller,
+                                    prompt = PolishText.prompt(text),
+                                    systemPrompt = params.systemPrompt.orEmpty(),
+                                    temperature = 0f,
+                                    maxTokens = params.maxTokens
+                                ).text.trim().also { check(it.isNotBlank()) }
+                            },
+                            localFallbackAction = { selected ->
+                                repository.engine.generateSync(
+                                    PolishText.prompt(text),
+                                    PolishText.parameters(selected.effectiveContext, text)
+                                )
+                            }
+                        )
+                    } else {
+                        val selected = repository.prepareClientInference(caller)
+                        val params = PolishText.parameters(selected.effectiveContext, text)
+                        repository.engine.generateSync(PolishText.prompt(text), params)
+                    }
                     Bundle().apply { putString("status", "SUCCESS"); putString("text", output) }
                 }
             } catch (e: ClientRequestFailure) {
@@ -125,7 +157,7 @@ class LocalAiAccess(private val context: Context, private val repository: AiCore
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                failure("ERROR", "The local model could not complete polishing. Try a shorter passage or another model.")
+                failure("ERROR", "The model could not complete polishing. Try a shorter passage or another model.")
             }
         }
         val elapsed = SystemClock.elapsedRealtime() - start

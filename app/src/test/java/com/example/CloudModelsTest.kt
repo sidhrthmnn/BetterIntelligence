@@ -12,6 +12,8 @@ import com.example.cloud.CloudProviderState
 import com.example.grounding.GroundingPolicy
 import com.example.data.AiCoreRepository
 import com.example.data.AppDatabase
+import com.example.data.ClientAppPolicyEntity
+import com.example.data.ModelEntity
 import com.example.data.SettingsPreferencesRepository
 import com.example.engine.ChatTurn
 import com.example.engine.EngineManager
@@ -19,6 +21,7 @@ import com.example.engine.HuggingFaceCatalog
 import com.example.engine.HuggingFaceGgufFile
 import com.example.ipc.LocalAiAccess
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -318,6 +321,125 @@ class CloudModelsTest {
             assertEquals(listOf("gemini-4-neon", "gemini-2.5-flash"), parsedGemini)
         } finally {
             store.clearAll()
+        }
+    }
+
+    @Test
+    fun perAppCloudAssignmentRoutesAssignedAppRequiresConsentAndHasNoSilentFallback(): Unit = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val store = CloudCredentialsStore.get(context)
+        store.clearAll()
+        try {
+            val repo = AiCoreRepository(context, db, EngineManager(context), SettingsPreferencesRepository(context))
+            val access = LocalAiAccess(context, repo)
+            val appA = context.packageName
+            val appB = "com.example.otherapp"
+
+            store.saveProviderConfig(CloudProviderId.GEMINI, "AIzaSyValidKey99999", "gemini-4-neon", "")
+            assertTrue(
+                runCatching {
+                    store.assignClientCloud(appA, CloudProviderId.GEMINI, "https://wrong.example/v1")
+                }.isFailure
+            )
+
+            // Assigning cloud to appB must NOT affect appA (or any unassigned app)
+            store.assignClientCloud(appB, CloudProviderId.GEMINI, CloudProviderId.GEMINI.defaultBaseUrl)
+            assertNotNull(repo.assignedClientCloud(appB))
+            assertNull(repo.assignedClientCloud(appA))
+            assertNotEquals("CLOUD", access.status().getString("intelligence_engine"))
+
+            // Explicitly assigning cloud to appA enables CLOUD status ONLY for appA
+            store.assignClientCloud(appA, CloudProviderId.GEMINI, CloudProviderId.GEMINI.defaultBaseUrl)
+            val assignedStatus = access.status()
+            assertEquals("READY", assignedStatus.getString("status"))
+            assertEquals("CLOUD", assignedStatus.getString("intelligence_engine"))
+            assertTrue(assignedStatus.getBoolean("model_loaded"))
+            assertFalse(assignedStatus.getBoolean("supports_model_preparation"))
+            assertEquals("Gemini · gemini-4-neon", assignedStatus.getString("active_model"))
+
+            // Changing the provider endpoint revokes per-app consent and reverts to local
+            store.saveProviderConfig(CloudProviderId.GEMINI, null, "gemini-4-neon", "https://custom-gemini.example/v1")
+            assertNull(repo.assignedClientCloud(appA))
+            assertNull(repo.assignedClientCloud(appB))
+            assertNotEquals("CLOUD", access.status().getString("intelligence_engine"))
+
+            // Re-assigning and then deleting the API key also clears per-app assignments
+            store.assignClientCloud(appA, CloudProviderId.GEMINI, "https://custom-gemini.example/v1")
+            assertNotNull(store.clientCloudConfig(appA))
+            store.deleteApiKey(CloudProviderId.GEMINI)
+            assertNull(store.clientCloudConfig(appA))
+            assertNotEquals("CLOUD", access.status().getString("intelligence_engine"))
+
+            // Blocking / removing / revoking an enrolled app policy clears its cloud assignment,
+            // and prepareClientFallbackInference never falls back silently without fallbackModelId
+            store.saveProviderConfig(CloudProviderId.OPENAI, "sk-test-12345678", "gpt-6.2-sol", "")
+            val extPkg = "com.example.client.writer"
+            val extPolicy = ClientAppPolicyEntity(
+                packageName = extPkg,
+                appName = "Writer",
+                isWhitelisted = true,
+                allowInference = true,
+                allowStructuredJson = true,
+                fallbackModelId = null,
+            )
+            db.clientPolicyDao().insertOrUpdatePolicy(extPolicy)
+            store.assignClientCloud(extPkg, CloudProviderId.OPENAI, CloudProviderId.OPENAI.defaultBaseUrl)
+            assertNotNull(repo.assignedClientCloud(extPkg))
+
+            // Insert an installed local model, verify NO silent fallback when fallbackModelId == null
+            val localId = db.modelDao().insertModel(
+                ModelEntity(
+                    name = "Local Test",
+                    filename = "local-test.gguf",
+                    architecture = "qwen3",
+                    quantization = "Q4_K_M",
+                    parameterCount = "1B",
+                    contextLength = 2048,
+                    fileSizeMb = 500,
+                    ramRequiredMb = 800,
+                    isInstalled = true,
+                    isActive = false,
+                    isCustom = false,
+                    description = "Test installed model",
+                    localFilePath = "/nonexistent/local-test.gguf",
+                )
+            )
+            assertNull(repo.prepareClientFallbackInference(extPkg))
+
+            // Even if fallbackModelId points to an uninstalled model, it does not fall back to another model
+            val uninstalledId = db.modelDao().insertModel(
+                ModelEntity(
+                    name = "Uninstalled Model",
+                    filename = "uninstalled.gguf",
+                    architecture = "qwen3",
+                    quantization = "Q4_K_M",
+                    parameterCount = "1B",
+                    contextLength = 2048,
+                    fileSizeMb = 500,
+                    ramRequiredMb = 800,
+                    isInstalled = false,
+                    isActive = false,
+                    isCustom = false,
+                    description = "Test uninstalled model",
+                )
+            )
+            assertNotEquals(localId, uninstalledId)
+            db.clientPolicyDao().insertOrUpdatePolicy(extPolicy.copy(fallbackModelId = uninstalledId))
+            assertNull(repo.prepareClientFallbackInference(extPkg))
+
+            // Revoking policy clears cloud assignment
+            repo.updatePolicy(extPolicy.copy(isWhitelisted = false))
+            assertNull(repo.assignedClientCloud(extPkg))
+
+            // Re-enrolling & blocking or deleting clears cloud assignment
+            repo.updatePolicy(extPolicy)
+            store.assignClientCloud(extPkg, CloudProviderId.OPENAI, CloudProviderId.OPENAI.defaultBaseUrl)
+            assertNotNull(repo.assignedClientCloud(extPkg))
+            repo.deletePolicy(extPkg)
+            assertNull(repo.assignedClientCloud(extPkg))
+        } finally {
+            store.clearAll()
+            db.close()
         }
     }
 }

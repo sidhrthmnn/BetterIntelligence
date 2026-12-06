@@ -85,13 +85,14 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             val previousEndpoint = readProviderStateLocked(provider).effectiveBaseUrl
             val updatedEndpoint = normalizedUrl.ifBlank { provider.defaultBaseUrl }
             val editor = prefs.edit()
-            if (previousEndpoint != updatedEndpoint &&
-                provider == CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null))
-            ) {
-                editor.putString(PREF_ACTIVE_MODE, MODE_LOCAL)
-                    .remove(PREF_ACTIVE_PROVIDER)
-                    .remove(PREF_ACTIVE_MODEL)
-                    .remove(PREF_CONFIRMED_ENDPOINT)
+            if (previousEndpoint != updatedEndpoint) {
+                if (provider == CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null))) {
+                    editor.putString(PREF_ACTIVE_MODE, MODE_LOCAL)
+                        .remove(PREF_ACTIVE_PROVIDER)
+                        .remove(PREF_ACTIVE_MODEL)
+                        .remove(PREF_CONFIRMED_ENDPOINT)
+                }
+                removeClientAssignmentsForProviderLocked(provider)
             }
             editor.putString(prefModel(provider), cleanModel)
                 .putString(prefUrl(provider), normalizedUrl)
@@ -105,6 +106,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             ensureKeysLoadedLocked()
             cachedKeys.remove(provider)
             persistKeysLocked()
+            removeClientAssignmentsForProviderLocked(provider)
             val editor = prefs.edit().remove(prefStatus(provider))
             if (prefs.getString(PREF_ACTIVE_MODE, MODE_LOCAL) == MODE_CLOUD &&
                 CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null)) == provider
@@ -162,6 +164,44 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             prefs.edit().putBoolean(PREF_WEB_SEARCH_DEFAULT, enabled).apply()
             _state.value = readStateLocked()
         }
+    }
+
+    fun assignClientCloud(packageName: String, provider: CloudProviderId, confirmedEndpoint: String) {
+        synchronized(lock) {
+            ensureKeysLoadedLocked()
+            val cleanPkg = packageName.trim()
+            require(cleanPkg.isNotBlank()) { "Package name is required." }
+            val key = cachedKeys[provider]
+            check(!key.isNullOrBlank()) { "Add an API key for ${provider.displayName} first." }
+            val currentState = readProviderStateLocked(provider)
+            check(currentState.selectedModel.isNotBlank()) { "Choose or enter a model ID for ${provider.displayName}." }
+            check(currentState.effectiveBaseUrl.isNotBlank()) { "Configure a public HTTPS endpoint for ${provider.displayName} first." }
+            check(currentState.effectiveBaseUrl == confirmedEndpoint) {
+                "The cloud endpoint changed. Review and confirm it again."
+            }
+            val assignments = readClientAssignmentsMapLocked()
+            assignments[cleanPkg] = provider to confirmedEndpoint
+            writeClientAssignmentsMapLocked(assignments)
+            _state.value = readStateLocked()
+        }
+    }
+
+    fun clearClientCloudAssignment(packageName: String) {
+        synchronized(lock) {
+            val cleanPkg = packageName.trim()
+            val assignments = readClientAssignmentsMapLocked()
+            if (assignments.remove(cleanPkg) != null) {
+                writeClientAssignmentsMapLocked(assignments)
+                _state.value = readStateLocked()
+            }
+        }
+    }
+
+    fun clientCloudConfig(packageName: String): Triple<CloudProviderState, String, String>? = synchronized(lock) {
+        ensureKeysLoadedLocked()
+        val (providerState, modelId) = _state.value.assignedCloudFor(packageName) ?: return null
+        val key = cachedKeys[providerState.provider]?.takeIf { it.isNotBlank() } ?: return null
+        Triple(providerState, modelId, key)
     }
 
     fun updateFetchedModels(provider: CloudProviderId, models: List<String>) {
@@ -291,11 +331,68 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         } else {
             ActiveModelSelection.Local
         }
+        val rawAssignments = readClientAssignmentsMapLocked()
+        val validAssignments = LinkedHashMap<String, ClientCloudAssignment>()
+        val validRaw = LinkedHashMap<String, Pair<CloudProviderId, String>>()
+        rawAssignments.forEach { (pkg, pair) ->
+            val (assignedProvider, endpoint) = pair
+            val pState = providers[assignedProvider]
+            if (pState != null && pState.hasApiKey && pState.selectedModel.isNotBlank() &&
+                pState.effectiveBaseUrl.isNotBlank() && pState.effectiveBaseUrl == endpoint
+            ) {
+                validAssignments[pkg] = ClientCloudAssignment(pkg, assignedProvider, endpoint)
+                validRaw[pkg] = pair
+            }
+        }
+        if (validRaw.size != rawAssignments.size) {
+            writeClientAssignmentsMapLocked(validRaw)
+        }
         return CloudSettingsState(
             activeSelection = activeSelection,
             providers = providers,
-            cloudWebSearchDefault = prefs.getBoolean(PREF_WEB_SEARCH_DEFAULT, false)
+            cloudWebSearchDefault = prefs.getBoolean(PREF_WEB_SEARCH_DEFAULT, false),
+            clientAssignments = validAssignments
         )
+    }
+
+    private fun readClientAssignmentsMapLocked(): MutableMap<String, Pair<CloudProviderId, String>> {
+        val raw = prefs.getString(PREF_CLIENT_ASSIGNMENTS, null) ?: return LinkedHashMap()
+        val map = LinkedHashMap<String, Pair<CloudProviderId, String>>()
+        runCatching {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next().trim()
+                val entry = obj.optJSONObject(pkg) ?: continue
+                val provider = CloudProviderId.fromName(entry.optString("provider")) ?: continue
+                val endpoint = entry.optString("endpoint").trim()
+                if (pkg.isNotBlank() && endpoint.isNotBlank()) {
+                    map[pkg] = provider to endpoint
+                }
+            }
+        }
+        return map
+    }
+
+    private fun writeClientAssignmentsMapLocked(map: Map<String, Pair<CloudProviderId, String>>) {
+        val root = JSONObject()
+        map.forEach { (pkg, pair) ->
+            root.put(
+                pkg,
+                JSONObject()
+                    .put("provider", pair.first.name)
+                    .put("endpoint", pair.second)
+            )
+        }
+        prefs.edit().putString(PREF_CLIENT_ASSIGNMENTS, root.toString()).apply()
+    }
+
+    private fun removeClientAssignmentsForProviderLocked(provider: CloudProviderId) {
+        val assignments = readClientAssignmentsMapLocked()
+        val updated = assignments.filterValues { it.first != provider }
+        if (updated.size != assignments.size) {
+            writeClientAssignmentsMapLocked(updated)
+        }
     }
 
     private fun getOrCreateCipherKey(): SecretKey {
@@ -363,6 +460,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         private const val PREF_ACTIVE_MODEL = "active_model"
         private const val PREF_WEB_SEARCH_DEFAULT = "cloud_web_search_opt_in_v2"
         private const val PREF_CONFIRMED_ENDPOINT = "confirmed_chat_endpoint_v2"
+        private const val PREF_CLIENT_ASSIGNMENTS = "client_cloud_assignments_v1"
 
         @Volatile
         private var instance: CloudCredentialsStore? = null

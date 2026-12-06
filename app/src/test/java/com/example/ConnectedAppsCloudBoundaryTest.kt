@@ -5,10 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Guard the broad IPC surface in addition to behavioral status/credential tests. */
+/** Guard the IPC & task surfaces so connected apps never inherit global chat cloud mode. */
 class ConnectedAppsCloudBoundaryTest {
     @Test
-    fun onlyChatCanDispatchContentToCloud() {
+    fun connectedAppsCannotInheritGlobalChatCloud() {
         val source = listOf(File("src/main/java/com/example"), File("app/src/main/java/com/example"))
             .first(File::isDirectory)
         for (subtree in listOf("ipc", "tasks")) {
@@ -16,8 +16,17 @@ class ConnectedAppsCloudBoundaryTest {
             assertTrue("Expected Kotlin sources in $subtree", files.isNotEmpty())
             files.forEach { file ->
                 val code = file.readText()
-                for (forbidden in listOf("com.example.cloud", "cloudStore", "cloudClient", "generateCloudText", "activeCloudSelection", "isCloudActive")) {
-                    assertFalse("${file.name} must not invoke cloud: $forbidden", forbidden in code)
+                for (forbidden in listOf(
+                    "com.example.cloud",
+                    "cloudStore",
+                    "cloudClient",
+                    "generateCloudText",
+                    "activeCloudSelection",
+                    "activeCloudOrNull",
+                    "isCloudActive",
+                    "activeCloudConfig"
+                )) {
+                    assertFalse("${file.name} must not bypass per-app assignment: $forbidden", forbidden in code)
                 }
             }
         }

@@ -84,6 +84,7 @@ internal class TaskRouter(private val context: Context, private val repository: 
         val rows = TaskType.entries.map { type ->
             val configuration = settings[type]
             val access = repository.taskAccessStatus(pkg, type.access, type.intensive)
+            val assignedCloud = if (type in TaskModels.text) repository.assignedClientCloud(pkg) else null
             val installed = if (type in TaskModels.implemented && type != TaskType.SPEECH_GENERATION)
                 repository.orderedTaskModels(type, pkg, null, true, configuration) else emptyList()
             val available = type in TaskModels.implemented
@@ -93,6 +94,7 @@ internal class TaskRouter(private val context: Context, private val repository: 
                 !configuration.enabled -> "DISABLED"
                 access != "READY" -> access
                 type == TaskType.SPEECH_GENERATION -> if (speech.available()) "SYSTEM_VOICE_REQUIRED" else "CAPABILITY_UNAVAILABLE"
+                assignedCloud != null -> "READY"
                 installed.isEmpty() -> "MODEL_REQUIRED"
                 cpuOnly && configuration.backend !in setOf(ProcessingMode.AUTO, ProcessingMode.CPU) -> "BACKEND_UNAVAILABLE"
                 type.intensive && batteryLimited -> "RESOURCE_LIMIT"
@@ -108,7 +110,7 @@ internal class TaskRouter(private val context: Context, private val repository: 
                 putString("task_type", type.name)
                 putString("label", type.label)
                 putBoolean("implemented", available)
-                putInt("installed_models", installed.size)
+                putInt("installed_models", installed.size + if (assignedCloud != null) 1 else 0)
                 putString("input", type.input)
                 putString("output_format", type.output)
                 putBoolean("resource_intensive", type.intensive)
@@ -318,11 +320,68 @@ internal class TaskRouter(private val context: Context, private val repository: 
         val polishing = request.type == TaskType.TEXT_POLISH
         val quality = request.quality ?: configuration.quality
         val size = repository.preferencesRepository.generationPreferences.first().contextSize.coerceIn(512, 4096)
+        val assignedCloud = repository.assignedClientCloud(work.caller.pkg)
+        if (assignedCloud != null) {
+            val (providerState, _) = assignedCloud
+            synchronized(lock) { work.selectedModel = -1L }
+            phase(work, "PROCESSING")
+            val polishParams = if (polishing) PolishText.parameters(4096, request.text) else null
+            val sysPrompt = polishParams?.systemPrompt ?: repository.buildClientSystemPrompt(work.caller.pkg, null)
+            val userPrompt = if (polishing) PolishText.prompt(request.text) else request.text
+            var emittedTokens = 0
+            return try {
+                val response = repository.generateClientCloudText(
+                    pkg = work.caller.pkg,
+                    prompt = userPrompt,
+                    systemPrompt = sysPrompt,
+                    history = if (polishing) emptyList() else request.history,
+                    temperature = if (polishing) 0f else 0.7f,
+                    maxTokens = polishParams?.maxTokens ?: quality.outputTokens
+                ) {
+                    emittedTokens++
+                    work.callback.onText(work.id, it)
+                }
+                check(response.text.isNotBlank())
+                TaskResult(
+                    text = response.text,
+                    modelId = -1L,
+                    modelName = "${providerState.provider.shortName} · ${response.modelId}",
+                    runtime = "Cloud (${providerState.provider.shortName})",
+                    backend = "CLOUD",
+                    loadMs = 0L,
+                    firstTokenMs = 0L,
+                    tokensPerSecond = 0f,
+                    memoryMb = 0f,
+                    thermal = "NONE"
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Exception) {
+                val fallbackDecision = if (emittedTokens == 0) {
+                    repository.prepareClientFallbackInference(work.caller.pkg, size)
+                } else null
+                val fallbackModel = fallbackDecision?.model
+                    ?: throw TaskFailure("INFERENCE_FAILED", err.message ?: "Cloud model request failed")
+                runLocalTextTask(work, configuration, fallbackModel, fallbackDecision.effectiveContext, polishing, quality)
+            }
+        }
         val (model, contextSize) = repository.selectTaskTextModel(work.caller.pkg, request.type, request.modelId,
             configuration.copy(quality = quality), size) {
             synchronized(lock) { work.selectedModel = it.id }
             phase(work, "LOADING")
         }
+        return runLocalTextTask(work, configuration, model, contextSize, polishing, quality)
+    }
+
+    private suspend fun runLocalTextTask(
+        work: Work,
+        configuration: CapabilitySettings,
+        model: ModelEntity,
+        contextSize: Int,
+        polishing: Boolean,
+        quality: TaskQuality
+    ): TaskResult {
+        val request = work.request
         synchronized(lock) { work.selectedModel = model.id }
         phase(work, "PROCESSING")
         val params = if (polishing) PolishText.parameters(contextSize, request.text)

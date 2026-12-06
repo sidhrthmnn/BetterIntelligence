@@ -14,6 +14,14 @@ internal data class CloudChatConsent(
     val endpoint: String
 )
 
+internal data class ClientCloudConsent(
+    val appName: String,
+    val packageName: String,
+    val provider: CloudProviderId,
+    val model: String,
+    val endpoint: String
+)
+
 @Composable
 internal fun CloudChatConsentDialog(
     selection: CloudChatConsent,
@@ -28,13 +36,39 @@ internal fun CloudChatConsentDialog(
                 "Better Intelligence chat will send your messages, recent conversation history, and " +
                     "attachments you submit to ${selection.provider.displayName} at ${selection.endpoint}. " +
                     "If you enable web search, the provider may also use its search partners. " +
-                    "The provider's privacy and billing terms apply. Saved memory notes and connected-app " +
-                    "requests stay on this device. Cloud chat stays active until you switch back to local."
+                    "The provider's privacy and billing terms apply. Connected apps stay on this device " +
+                    "unless you explicitly assign a cloud model to an app."
             )
         },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_cloud_chat")) {
                 Text("Enable cloud chat")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+internal fun ClientCloudConsentDialog(
+    consent: ClientCloudConsent,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Use cloud AI for ${consent.appName}?") },
+        text = {
+            Text(
+                "Requests from ${consent.appName} (and any shared memory or app context you allow for it) " +
+                    "will be sent to ${consent.provider.displayName} (${consent.model}) at ${consent.endpoint}. " +
+                    "Provider privacy and billing terms apply. Other connected apps remain on-device. " +
+                    "Removing the API key or changing the endpoint reverts this app to local models."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_client_cloud")) {
+                Text("Enable for app")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
