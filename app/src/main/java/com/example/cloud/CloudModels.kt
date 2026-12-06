@@ -7,70 +7,92 @@ enum class CloudProviderId(
     val displayName: String,
     val shortName: String,
     val defaultBaseUrl: String,
+    val apiKeyUrl: String,
     val keyPlaceholder: String,
     val defaultModel: String,
     val presetModels: List<String>,
     val supportsNativeWebSearch: Boolean,
     val supportsVision: Boolean,
     val supportsFetchModels: Boolean,
-    val requiresCustomUrl: Boolean = false
+    val requiresCustomUrl: Boolean = false,
+    val retiredModels: Set<String> = emptySet()
 ) {
     OPENAI(
         displayName = "OpenAI",
         shortName = "OpenAI",
         defaultBaseUrl = "https://api.openai.com/v1",
+        apiKeyUrl = "https://platform.openai.com/api-keys",
         keyPlaceholder = "sk-...",
-        defaultModel = "gpt-4.1",
-        presetModels = listOf("gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o3", "o4-mini"),
+        defaultModel = "gpt-6.2-sol",
+        presetModels = listOf("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "gpt-5"),
         supportsNativeWebSearch = true,
         supportsVision = true,
-        supportsFetchModels = true
+        supportsFetchModels = true,
+        retiredModels = setOf("gpt-5-2025-08-07", "gpt-4-0314", "gpt-4-0613", "gpt-3.5-turbo")
     ),
     ANTHROPIC(
         displayName = "Anthropic (Claude)",
         shortName = "Claude",
         defaultBaseUrl = "https://api.anthropic.com/v1",
+        apiKeyUrl = "https://console.anthropic.com/settings/keys",
         keyPlaceholder = "sk-ant-...",
-        defaultModel = "claude-sonnet-4-20250514",
+        defaultModel = "claude-sonnet-5-5",
         presetModels = listOf(
-            "claude-sonnet-4-20250514",
-            "claude-opus-4-20250514",
-            "claude-3-7-sonnet-20250219",
-            "claude-3-5-haiku-20241022"
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+            "claude-sonnet-4-6",
+            "claude-opus-4-6",
+            "claude-haiku-4-5"
         ),
         supportsNativeWebSearch = true,
         supportsVision = true,
-        supportsFetchModels = true
+        supportsFetchModels = true,
+        retiredModels = setOf(
+            "claude-3-5-sonnet-20241022",
+            "claude-3-5-haiku-20241022",
+            "claude-3-7-sonnet-20250219"
+        )
     ),
     GEMINI(
         displayName = "Google Gemini",
         shortName = "Gemini",
         defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+        apiKeyUrl = "https://aistudio.google.com/apikey",
         keyPlaceholder = "AIza...",
-        defaultModel = "gemini-2.5-flash",
-        presetModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"),
+        defaultModel = "gemini-4-neon",
+        presetModels = listOf(
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-4-hydrogen",
+            "gemini-4-argon",
+            "gemini-3.8-flash"
+        ),
         supportsNativeWebSearch = true,
         supportsVision = true,
-        supportsFetchModels = true
+        supportsFetchModels = true,
+        retiredModels = setOf("gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash", "gemini-1.0-pro")
     ),
     XAI(
         displayName = "xAI (Grok)",
         shortName = "Grok",
         defaultBaseUrl = "https://api.x.ai/v1",
+        apiKeyUrl = "https://console.x.ai",
         keyPlaceholder = "xai-...",
-        defaultModel = "grok-3-mini",
-        presetModels = listOf("grok-3", "grok-3-mini", "grok-2-vision-1212"),
+        defaultModel = "grok-4.7",
+        presetModels = listOf("grok-4.7", "grok-4.6", "grok-4.3", "grok-4.20-0309-reasoning", "grok-build-0.1"),
         supportsNativeWebSearch = true,
         supportsVision = true,
-        supportsFetchModels = true
+        supportsFetchModels = true,
+        retiredModels = setOf("grok-2-vision-1212", "grok-2-1212", "grok-beta")
     ),
     PERPLEXITY(
         displayName = "Perplexity",
         shortName = "Perplexity",
         defaultBaseUrl = "https://api.perplexity.ai",
+        apiKeyUrl = "https://console.perplexity.ai",
         keyPlaceholder = "pplx-...",
-        defaultModel = "sonar",
-        presetModels = listOf("sonar", "sonar-pro", "sonar-reasoning-pro", "sonar-deep-research"),
+        defaultModel = "sonar-pro",
+        presetModels = listOf("sonar-pro", "sonar", "sonar-reasoning-pro", "sonar-deep-research"),
         supportsNativeWebSearch = true,
         supportsVision = true,
         supportsFetchModels = false
@@ -79,9 +101,10 @@ enum class CloudProviderId(
         displayName = "Mistral AI",
         shortName = "Mistral",
         defaultBaseUrl = "https://api.mistral.ai/v1",
+        apiKeyUrl = "https://console.mistral.ai/api-keys",
         keyPlaceholder = "API key",
         defaultModel = "mistral-large-latest",
-        presetModels = listOf("mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "codestral-latest"),
+        presetModels = listOf("mistral-large-latest", "mistral-small-latest", "mistral-medium-latest", "codestral-latest"),
         supportsNativeWebSearch = false,
         supportsVision = true,
         supportsFetchModels = true
@@ -90,45 +113,53 @@ enum class CloudProviderId(
         displayName = "DeepSeek",
         shortName = "DeepSeek",
         defaultBaseUrl = "https://api.deepseek.com/v1",
+        apiKeyUrl = "https://platform.deepseek.com/api_keys",
         keyPlaceholder = "sk-...",
-        defaultModel = "deepseek-chat",
-        presetModels = listOf("deepseek-chat", "deepseek-reasoner"),
+        defaultModel = "deepseek-flash",
+        presetModels = listOf("deepseek-flash", "deepseek-v4-pro"),
         supportsNativeWebSearch = false,
-        supportsVision = false,
-        supportsFetchModels = true
+        supportsVision = true,
+        supportsFetchModels = true,
+        retiredModels = setOf("deepseek-chat", "deepseek-reasoner")
     ),
     GROQ(
         displayName = "Groq",
         shortName = "Groq",
         defaultBaseUrl = "https://api.groq.com/openai/v1",
+        apiKeyUrl = "https://console.groq.com/keys",
         keyPlaceholder = "gsk_...",
-        defaultModel = "llama-3.3-70b-versatile",
-        presetModels = listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-qwq-32b"),
+        defaultModel = "qwen/qwen3.8-27b",
+        presetModels = listOf("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"),
         supportsNativeWebSearch = false,
         supportsVision = true,
-        supportsFetchModels = true
+        supportsFetchModels = true,
+        retiredModels = setOf("qwen-qwq-32b", "llama-3.1-8b-instant", "llama-3.3-70b-versatile")
     ),
     OPENROUTER(
         displayName = "OpenRouter",
         shortName = "OpenRouter",
         defaultBaseUrl = "https://openrouter.ai/api/v1",
+        apiKeyUrl = "https://openrouter.ai/keys",
         keyPlaceholder = "sk-or-...",
-        defaultModel = "openai/gpt-4.1-mini",
+        defaultModel = "openai/gpt-6.2-sol",
         presetModels = listOf(
-            "openai/gpt-4.1-mini",
-            "anthropic/claude-sonnet-4",
-            "google/gemini-2.5-flash",
+            "openai/gpt-6.2-sol",
+            "anthropic/claude-sonnet-5-5",
+            "google/gemini-4-neon",
+            "x-ai/grok-4.7",
             "perplexity/sonar-pro",
-            "deepseek/deepseek-chat-v3-0324"
+            "deepseek/deepseek-flash"
         ),
         supportsNativeWebSearch = true,
         supportsVision = true,
-        supportsFetchModels = true
+        supportsFetchModels = true,
+        retiredModels = setOf("deepseek/deepseek-chat-v3-0324")
     ),
     CUSTOM(
         displayName = "Custom OpenAI endpoint",
         shortName = "Custom",
         defaultBaseUrl = "",
+        apiKeyUrl = "",
         keyPlaceholder = "API key / Bearer token",
         defaultModel = "",
         presetModels = emptyList(),
@@ -137,6 +168,11 @@ enum class CloudProviderId(
         supportsFetchModels = true,
         requiresCustomUrl = true
     );
+
+    fun migrateModelId(modelId: String): String {
+        val trimmed = modelId.trim()
+        return if (trimmed in retiredModels) defaultModel else trimmed
+    }
 
     companion object {
         fun fromName(name: String?): CloudProviderId? =
@@ -164,7 +200,11 @@ data class CloudProviderState(
         get() = hasApiKey && selectedModel.isNotBlank() && (!provider.requiresCustomUrl || customBaseUrl.isNotBlank())
 
     val availableModels: List<String>
-        get() = (listOf(selectedModel).filter { it.isNotBlank() } + provider.presetModels + fetchedModels).distinct()
+        get() = if (fetchedModels.isNotEmpty()) {
+            (listOf(selectedModel).filter { it.isNotBlank() } + fetchedModels + provider.presetModels).distinct()
+        } else {
+            (listOf(selectedModel).filter { it.isNotBlank() } + provider.presetModels).distinct()
+        }
 }
 
 data class CloudSettingsState(

@@ -244,12 +244,30 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         val fetchedJson = prefs.getString(prefFetched(provider), null)
         val fetched = runCatching {
             val arr = JSONArray(fetchedJson ?: "[]")
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+            (0 until arr.length()).mapNotNull {
+                arr.optString(it).trim().takeIf { s -> s.isNotBlank() && s !in provider.retiredModels }
+            }
         }.getOrDefault(emptyList())
+        val storedModel = prefs.getString(prefModel(provider), null)?.trim()?.takeIf { it.isNotBlank() }
+        val selectedModel = if (storedModel != null) {
+            val migrated = provider.migrateModelId(storedModel)
+            if (migrated != storedModel) {
+                val editor = prefs.edit().putString(prefModel(provider), migrated)
+                if (prefs.getString(PREF_ACTIVE_PROVIDER, null).equals(provider.name, ignoreCase = true) &&
+                    prefs.getString(PREF_ACTIVE_MODEL, null)?.trim() == storedModel
+                ) {
+                    editor.putString(PREF_ACTIVE_MODEL, migrated)
+                }
+                editor.apply()
+            }
+            migrated
+        } else {
+            provider.defaultModel
+        }
         return CloudProviderState(
             provider = provider,
             hasApiKey = !cachedKeys[provider].isNullOrBlank(),
-            selectedModel = prefs.getString(prefModel(provider), null)?.takeIf { it.isNotBlank() } ?: provider.defaultModel,
+            selectedModel = selectedModel,
             customBaseUrl = prefs.getString(prefUrl(provider), "").orEmpty(),
             fetchedModels = fetched,
             lastStatus = prefs.getString(prefStatus(provider), "").orEmpty()
@@ -263,7 +281,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         val activeModel = prefs.getString(PREF_ACTIVE_MODEL, "").orEmpty()
         val activeSelection = if (mode == MODE_CLOUD && provider != null) {
             val pState = providers[provider]
-            val resolvedModel = activeModel.ifBlank { pState?.selectedModel.orEmpty() }
+            val resolvedModel = provider.migrateModelId(activeModel.ifBlank { pState?.selectedModel.orEmpty() })
             if (pState != null && pState.hasApiKey && resolvedModel.isNotBlank() && pState.effectiveBaseUrl.isNotBlank() &&
                 pState.effectiveBaseUrl == prefs.getString(PREF_CONFIRMED_ENDPOINT, null)) {
                 ActiveModelSelection.Cloud(provider, resolvedModel)

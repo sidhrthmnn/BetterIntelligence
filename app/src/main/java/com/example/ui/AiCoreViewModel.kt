@@ -786,6 +786,59 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         repository.cloudStore.setCloudWebSearchDefault(enabled)
     }
 
+    fun connectCloudProvider(
+        provider: CloudProviderId,
+        apiKeyOverride: String?,
+        modelId: String,
+        customBaseUrl: String
+    ) {
+        if (_cloudBusyProvider.value != null) return
+        viewModelScope.launch {
+            _cloudBusyProvider.value = provider
+            try {
+                repository.cloudStore.saveProviderConfig(provider, apiKeyOverride, modelId, customBaseUrl)
+                val state = repository.cloudStore.state.value.providerState(provider)
+                val key = apiKeyOverride?.trim()?.takeIf { it.isNotBlank() }
+                    ?: repository.cloudStore.getApiKey(provider)
+                    ?: throw IllegalStateException("Enter an API key first.")
+                val base = repository.cloudStore.validateBaseUrl(provider, customBaseUrl)
+                    .ifBlank { provider.defaultBaseUrl }
+                if (!provider.supportsFetchModels) {
+                    val msg = "Saved ${provider.shortName} key · Ready to use."
+                    repository.cloudStore.setProviderStatus(provider, msg)
+                    _userMessage.value = msg
+                    return@launch
+                }
+                val fetchedResult = runCatching { repository.cloudClient.fetchModels(provider, base, key) }
+                fetchedResult.onSuccess { fetched ->
+                    repository.cloudStore.updateFetchedModels(provider, fetched)
+                    val chosen = modelId.trim().takeIf { it.isNotBlank() }
+                        ?: fetched.firstOrNull()
+                        ?: state.selectedModel
+                    if (chosen != state.selectedModel && chosen.isNotBlank()) {
+                        repository.cloudStore.saveProviderConfig(provider, null, chosen, customBaseUrl)
+                    }
+                    val msg = "Connected · Loaded ${fetched.size} models"
+                    repository.cloudStore.setProviderStatus(provider, msg)
+                    _userMessage.value = msg
+                }.onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    val msg = "Saved, but couldn't load models: ${err.message ?: "Request failed."}"
+                    repository.cloudStore.setProviderStatus(provider, msg)
+                    _userMessage.value = msg
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                val msg = err.message ?: "Failed to save ${provider.shortName} settings."
+                repository.cloudStore.setProviderStatus(provider, msg)
+                _userMessage.value = msg
+            } finally {
+                _cloudBusyProvider.value = null
+            }
+        }
+    }
+
     fun testCloudProvider(
         provider: CloudProviderId,
         apiKeyOverride: String?,

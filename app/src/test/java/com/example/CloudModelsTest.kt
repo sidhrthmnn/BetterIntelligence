@@ -8,6 +8,8 @@ import com.example.cloud.CloudChatRequest
 import com.example.cloud.CloudCredentialsStore
 import com.example.cloud.CloudLlmClient
 import com.example.cloud.CloudProviderId
+import com.example.cloud.CloudProviderState
+import com.example.grounding.GroundingPolicy
 import com.example.data.AiCoreRepository
 import com.example.data.AppDatabase
 import com.example.data.SettingsPreferencesRepository
@@ -232,5 +234,90 @@ class CloudModelsTest {
         )
         assertEquals("model-Q4_K_M.gguf", HuggingFaceCatalog.recommendBestFile(candidates, 3600L)?.filename)
         assertEquals("model-Q2_K.gguf", HuggingFaceCatalog.recommendBestFile(candidates, 1000L)?.filename)
+    }
+
+    @Test
+    fun providersExposeApiKeyLinksAndLatestModelPresets() {
+        for (provider in CloudProviderId.entries) {
+            if (!provider.requiresCustomUrl) {
+                assertTrue("${provider.name} must have a public HTTPS apiKeyUrl", GroundingPolicy.publicHttpsUrl(provider.apiKeyUrl))
+                assertTrue("${provider.name} must include defaultModel in presetModels", provider.defaultModel in provider.presetModels)
+            }
+        }
+
+        val gpt6Payload = CloudLlmClient.buildOpenAiResponsesPayload(
+            CloudChatRequest(
+                provider = CloudProviderId.OPENAI,
+                modelId = "gpt-6.2-sol",
+                baseUrl = CloudProviderId.OPENAI.defaultBaseUrl,
+                apiKey = "sk-test-secret",
+                systemPrompt = "",
+                history = emptyList(),
+                userMessage = "Hello",
+                enableWebSearch = false
+            )
+        )
+        assertFalse(gpt6Payload.has("temperature"))
+
+        val stateWithFetched = CloudProviderState(
+            provider = CloudProviderId.OPENAI,
+            hasApiKey = true,
+            selectedModel = "gpt-6.2-sol",
+            fetchedModels = listOf("gpt-6.2-astra", "gpt-6.1-terra")
+        )
+        assertEquals(
+            listOf("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "gpt-5"),
+            stateWithFetched.availableModels
+        )
+    }
+
+    @Test
+    fun retiredModelsMigrateAutomaticallyAndLiveListsRankNewestFirst() {
+        val store = CloudCredentialsStore.get(context)
+        store.clearAll()
+        try {
+            store.saveProviderConfig(CloudProviderId.DEEPSEEK, "sk-ds-secret-1234", "deepseek-chat", "")
+            store.selectCloud(CloudProviderId.DEEPSEEK, "deepseek-chat", CloudProviderId.DEEPSEEK.defaultBaseUrl)
+
+            // Simulate persisted retired legacy values in SharedPreferences before reloading state
+            val prefs = context.getSharedPreferences("bi_cloud_settings", Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString("model_DEEPSEEK", "deepseek-chat")
+                .putString("active_model", "deepseek-chat")
+                .putString("model_XAI", "grok-2-vision-1212")
+                .commit()
+
+            // Force store re-read through save/status update
+            store.setProviderStatus(CloudProviderId.DEEPSEEK, "Loaded")
+            val state = store.state.value
+            assertEquals("deepseek-flash", state.providerState(CloudProviderId.DEEPSEEK).selectedModel)
+            assertEquals("deepseek-flash", (state.activeSelection as ActiveModelSelection.Cloud).modelId)
+            assertEquals("grok-4.7", state.providerState(CloudProviderId.XAI).selectedModel)
+
+            val parsedOpenAi = CloudLlmClient.parseModelsList(
+                CloudProviderId.OPENAI,
+                """{"data":[
+                    {"id":"text-embedding-3-large","created":1700000000},
+                    {"id":"gpt-4o","created":1715000000},
+                    {"id":"gpt-6.2-sol-2026-10-01","created":1790000000},
+                    {"id":"gpt-6.2-sol","created":1790000000},
+                    {"id":"dall-e-3","created":1700000000}
+                ]}"""
+            )
+            assertEquals(listOf("gpt-6.2-sol", "gpt-6.2-sol-2026-10-01", "gpt-4o"), parsedOpenAi)
+
+            val parsedGemini = CloudLlmClient.parseModelsList(
+                CloudProviderId.GEMINI,
+                """{"models":[
+                    {"name":"models/gemini-1.5-pro","supportedGenerationMethods":["generateContent"]},
+                    {"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},
+                    {"name":"models/gemini-4-neon","supportedGenerationMethods":["generateContent"]},
+                    {"name":"models/gemini-embedding-2","supportedGenerationMethods":["embedContent"]}
+                ]}"""
+            )
+            assertEquals(listOf("gemini-4-neon", "gemini-2.5-flash"), parsedGemini)
+        } finally {
+            store.clearAll()
+        }
     }
 }

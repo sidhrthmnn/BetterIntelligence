@@ -703,34 +703,119 @@ internal class CloudLlmClient(
             val obj = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
             if (provider == CloudProviderId.GEMINI) {
                 val models = obj.optJSONArray("models") ?: return emptyList()
-                return (0 until models.length()).mapNotNull { index ->
+                val filtered = (0 until models.length()).mapNotNull { index ->
                     val item = models.optJSONObject(index) ?: return@mapNotNull null
                     val methods = item.optJSONArray("supportedGenerationMethods")
                     val supportsGenerate = methods == null || (0 until methods.length()).any {
                         methods.optString(it) == "generateContent"
                     }
                     if (!supportsGenerate) return@mapNotNull null
-                    item.optString("name").removePrefix("models/").takeIf { it.isNotBlank() }
+                    val id = item.optString("name").removePrefix("models/").trim()
+                    if (id.isBlank() || isFilteredOutModel(provider, id)) return@mapNotNull null
+                    id
                 }.distinct()
+                return filtered.sortedWith(compareBy { geminiTierRank(it) })
             }
             val data = obj.optJSONArray("data") ?: return emptyList()
-            return (0 until data.length()).mapNotNull { index ->
-                val id = data.optJSONObject(index)?.optString("id")?.trim().orEmpty()
-                if (id.isBlank()) return@mapNotNull null
-                if (provider == CloudProviderId.OPENAI) {
-                    val lower = id.lowercase()
-                    if ("embedding" in lower || "whisper" in lower || "tts" in lower ||
-                        "dall-e" in lower || "moderation" in lower || "transcribe" in lower
-                    ) return@mapNotNull null
+            data class Candidate(val id: String, val created: Long, val createdAt: String)
+            val candidates = (0 until data.length()).mapNotNull { index ->
+                val item = data.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").trim()
+                if (id.isBlank() || isFilteredOutModel(provider, id)) return@mapNotNull null
+                Candidate(
+                    id = id,
+                    created = item.optLong("created", 0L),
+                    createdAt = item.optString("created_at", "")
+                )
+            }.distinctBy { it.id }
+
+            val sorted = when (provider) {
+                CloudProviderId.OPENAI -> candidates.sortedWith(
+                    compareBy<Candidate> { openAiTierRank(it.id) }
+                        .thenBy { if (DATE_SUFFIX_REGEX.containsMatchIn(it.id)) 1 else 0 }
+                        .thenByDescending { it.created }
+                )
+                CloudProviderId.ANTHROPIC -> candidates.sortedWith(
+                    compareBy<Candidate> { anthropicTierRank(it.id) }
+                        .thenByDescending { it.createdAt }
+                        .thenBy { if (DATE_SUFFIX_REGEX.containsMatchIn(it.id)) 1 else 0 }
+                )
+                else -> if (candidates.any { it.created > 0L }) {
+                    candidates.sortedByDescending { it.created }
+                } else {
+                    candidates
                 }
-                id
-            }.distinct()
+            }
+            return sorted.map { it.id }
+        }
+
+        private val DATE_SUFFIX_REGEX = Regex("""-\d{4}-\d{2}-\d{2}$|-\d{8}$""")
+
+        private fun isFilteredOutModel(provider: CloudProviderId, id: String): Boolean {
+            if (id in provider.retiredModels) return true
+            val lower = id.lowercase()
+            return when (provider) {
+                CloudProviderId.OPENAI -> listOf(
+                    "embedding", "whisper", "tts", "dall-e", "moderation",
+                    "transcribe", "realtime", "audio", "sora", "gpt-image",
+                    "babbage", "davinci", "computer-use"
+                ).any { it in lower }
+                CloudProviderId.GEMINI -> listOf(
+                    "embedding", "aqa", "imagen", "veo", "tts",
+                    "live-translate", "robotics", "decision", "gemini-1.0", "gemini-1.5"
+                ).any { it in lower }
+                CloudProviderId.XAI,
+                CloudProviderId.GROQ,
+                CloudProviderId.MISTRAL,
+                CloudProviderId.DEEPSEEK -> listOf(
+                    "embed", "whisper", "tts", "ocr", "moderation", "guard", "image"
+                ).any { it in lower }
+                else -> false
+            }
+        }
+
+        private fun openAiTierRank(id: String): Int {
+            val lower = id.lowercase()
+            return when {
+                lower.startsWith("gpt-6") -> 0
+                lower.startsWith("gpt-5") -> 1
+                lower.startsWith("o4") -> 2
+                lower.startsWith("o3") -> 3
+                lower.startsWith("gpt-4.1") -> 4
+                lower.startsWith("gpt-4o") -> 5
+                else -> 6
+            }
+        }
+
+        private fun anthropicTierRank(id: String): Int {
+            val lower = id.lowercase()
+            return when {
+                "-5-5" in lower || ".5-5" in lower -> 0
+                lower.contains("-5") -> 1
+                "-4-6" in lower -> 2
+                "-4-5" in lower -> 3
+                lower.contains("-4") -> 4
+                else -> 5
+            }
+        }
+
+        private fun geminiTierRank(id: String): Int {
+            val lower = id.lowercase()
+            return when {
+                lower.startsWith("gemini-5") -> 0
+                lower.startsWith("gemini-4") -> 1
+                lower.startsWith("gemini-3") -> 2
+                lower.startsWith("gemini-2.5") -> 3
+                lower.startsWith("gemini-2") -> 4
+                else -> 5
+            }
         }
 
         private fun supportsSamplingTemperature(modelId: String): Boolean {
-            val lower = modelId.lowercase().trim()
+            val lower = modelId.lowercase().trim().substringAfter('/')
             return !lower.startsWith("o1") && !lower.startsWith("o3") &&
-                !lower.startsWith("o4") && !lower.startsWith("gpt-5")
+                !lower.startsWith("o4") && !lower.startsWith("gpt-5") &&
+                !lower.startsWith("gpt-6")
         }
 
         private fun normalizeAlternatingMessages(
