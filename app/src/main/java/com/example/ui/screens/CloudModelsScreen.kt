@@ -1,34 +1,35 @@
 package com.example.ui.screens
 
 import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.cloud.ActiveModelSelection
 import com.example.cloud.CloudProviderId
 import com.example.cloud.CloudProviderState
+import com.example.cloud.CloudSettingsState
 import com.example.ui.AiCoreViewModel
-import com.example.ui.components.CloudChatConsent
-import com.example.ui.components.CloudChatConsentDialog
 import com.example.ui.components.CloudProviderLogoTile
 import com.example.ui.components.DetailDisclosure
 import com.example.ui.components.InsetGroup
@@ -46,17 +47,25 @@ fun CloudModelsScreen(
     embedded: Boolean = false
 ) {
     val cloudSettings by viewModel.cloudSettings.collectAsState()
-    val busyProvider by viewModel.cloudBusyProvider.collectAsState()
-    val activeLocal by viewModel.activeModel.collectAsState()
-    val activeCloud = cloudSettings.activeCloudOrNull()
-    var editingProvider by rememberSaveable { mutableStateOf<CloudProviderId?>(null) }
-    var consent by remember { mutableStateOf<CloudChatConsent?>(null) }
+    CloudModelsOverviewContent(
+        cloudSettings = cloudSettings,
+        embedded = embedded,
+        onSetWebSearch = viewModel::setCloudWebSearchDefault,
+        onOpenProvider = viewModel::openCloudProvider,
+    )
+}
 
-    val configured = remember(cloudSettings, activeCloud) {
+@Composable
+internal fun CloudModelsOverviewContent(
+    cloudSettings: CloudSettingsState,
+    embedded: Boolean = false,
+    onSetWebSearch: (Boolean) -> Unit,
+    onOpenProvider: (CloudProviderId) -> Unit,
+) {
+    val configured = remember(cloudSettings) {
         CloudProviderId.entries
             .map { cloudSettings.providerState(it) }
             .filter { it.hasApiKey }
-            .sortedByDescending { activeCloud?.first?.provider == it.provider }
     }
     val available = remember(cloudSettings) {
         CloudProviderId.entries
@@ -76,48 +85,12 @@ fun CloudModelsScreen(
 
     Column(columnModifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenCard {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        if (activeCloud != null) "Active: Cloud · ${activeCloud.first.provider.shortName}"
-                        else "Active: On-device model",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        if (activeCloud != null) {
-                            "${activeCloud.second} serves Better Intelligence chat only. Connected apps stay on-device."
-                        } else {
-                            activeLocal?.name?.let { "Running $it offline on this phone." }
-                                ?: "Connect a provider below or choose a local model."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (activeCloud != null) {
-                    FilledTonalButton(
-                        onClick = { viewModel.selectLocalMode() },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("switch_to_local_btn")
-                    ) {
-                        Text("Use Local")
-                    }
-                } else {
-                    StatusPill("Offline", StatusTone.SUCCESS)
-                }
-            }
-
-            SettingsRowDivider(insetIcon = false)
-
             SettingsSwitchRow(
-                title = "Automatic cloud web search",
-                subtitle = "When enabled, your configured cloud provider may send related text to its search partners. This does not affect local models.",
+                title = "Cloud web search",
+                subtitle = "Allow supported cloud models to search the web for current answers.",
                 checked = cloudSettings.cloudWebSearchDefault,
-                onCheckedChange = viewModel::setCloudWebSearchDefault,
+                onCheckedChange = onSetWebSearch,
+                switchModifier = Modifier.testTag("cloud_web_search_switch"),
             )
         }
 
@@ -125,13 +98,10 @@ fun CloudModelsScreen(
             SectionLabel("Configured")
             InsetGroup {
                 configured.forEachIndexed { index, pState ->
-                    val isActive = (cloudSettings.activeSelection as? ActiveModelSelection.Cloud)?.provider == pState.provider
-                    val displayedModel = if (isActive && activeCloud != null) activeCloud.second else pState.selectedModel
                     CloudProviderNavigationRow(
                         state = pState,
-                        modelId = displayedModel,
-                        isActive = isActive,
-                        onClick = { editingProvider = pState.provider },
+                        modelId = pState.selectedModel,
+                        onClick = { onOpenProvider(pState.provider) },
                     )
                     if (index < configured.lastIndex) SettingsRowDivider()
                 }
@@ -142,41 +112,14 @@ fun CloudModelsScreen(
             SectionLabel(if (configured.isEmpty()) "Choose a provider" else "Add a provider")
             InsetGroup {
                 available.forEachIndexed { index, pState ->
-                    CloudProviderNavigationRow(state = pState, onClick = { editingProvider = pState.provider })
+                    CloudProviderNavigationRow(
+                        state = pState,
+                        onClick = { onOpenProvider(pState.provider) },
+                    )
                     if (index < available.lastIndex) SettingsRowDivider()
                 }
             }
         }
-    }
-
-    editingProvider?.let { target ->
-        val pState = cloudSettings.providerState(target)
-        val isActive = (cloudSettings.activeSelection as? ActiveModelSelection.Cloud)?.provider == target
-        CloudProviderSetupSheet(
-            providerState = pState,
-            isActive = isActive,
-            activeCloudModel = activeCloud?.second,
-            isBusy = busyProvider == target,
-            onSave = { key, model, url -> viewModel.saveCloudConfig(target, key, model, url) },
-            onConnect = { key, model, url -> viewModel.connectCloudProvider(target, key, model, url) },
-            onTest = { key, model, url -> viewModel.testCloudProvider(target, key, model, url) },
-            onFetchModels = { key, url -> viewModel.fetchCloudProviderModels(target, key, url) },
-            onUse = { model, endpoint -> consent = CloudChatConsent(target, model, endpoint) },
-            onDeleteKey = { viewModel.deleteCloudApiKey(target) },
-            onDismiss = { editingProvider = null },
-        )
-    }
-
-    consent?.let { selection ->
-        CloudChatConsentDialog(
-            selection = selection,
-            onConfirm = {
-                viewModel.selectCloudModel(selection.provider, selection.model, selection.endpoint)
-                consent = null
-                editingProvider = null
-            },
-            onDismiss = { consent = null }
-        )
     }
 }
 
@@ -196,15 +139,17 @@ internal fun CloudProviderNavigationRow(
     )
 }
 
-private fun providerRowSubtitle(state: CloudProviderState, modelId: String, isActive: Boolean): String {
+private fun providerRowSubtitle(
+    state: CloudProviderState,
+    modelId: String,
+    @Suppress("UNUSED_PARAMETER") isActive: Boolean
+): String {
     val provider = state.provider
     if (state.hasApiKey) {
-        val status = if (isActive) "Active" else "Ready"
         return buildList {
-            add(status)
             if (modelId.isNotBlank()) add(modelId)
             if (provider.supportsNativeWebSearch) add("Web search")
-        }.joinToString(" · ")
+        }.joinToString(" · ").ifBlank { "Ready" }
     }
     if (provider.requiresCustomUrl) return "Any OpenAI-compatible HTTPS API"
     return buildList {
@@ -214,216 +159,392 @@ private fun providerRowSubtitle(state: CloudProviderState, modelId: String, isAc
     }.joinToString(" · ")
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun CloudProviderSetupSheet(
+internal fun CloudProviderSetupScreen(
+    viewModel: AiCoreViewModel,
+    provider: CloudProviderId?,
+) {
+    if (provider == null) {
+        LaunchedEffect(Unit) { viewModel.navigateBack() }
+        return
+    }
+    val cloudSettings by viewModel.cloudSettings.collectAsState()
+    val busyProvider by viewModel.cloudBusyProvider.collectAsState()
+    val providerState = cloudSettings.providerState(provider)
+
+    CloudProviderSetupContent(
+        providerState = providerState,
+        isBusy = busyProvider == provider,
+        onSaveAndConnect = { key, model, url -> viewModel.connectCloudProvider(provider, key, model, url) },
+        onSaveUrl = { url -> viewModel.saveCloudConfig(provider, null, providerState.selectedModel, url) },
+        onTest = { key, model, url -> viewModel.testCloudProvider(provider, key, model, url) },
+        onChangeModel = { viewModel.openCloudModelPicker(provider) },
+        onDeleteKey = { viewModel.deleteCloudApiKey(provider) },
+    )
+}
+
+@Composable
+internal fun CloudProviderSetupContent(
     providerState: CloudProviderState,
-    isActive: Boolean,
-    activeCloudModel: String?,
     isBusy: Boolean,
-    onSave: (String?, String, String) -> Unit,
-    onConnect: (String?, String, String) -> Unit,
+    onSaveAndConnect: (String?, String, String) -> Unit,
+    onSaveUrl: (String) -> Unit,
     onTest: (String?, String, String) -> Unit,
-    onFetchModels: (String?, String) -> Unit,
-    onUse: (String, String) -> Unit,
+    onChangeModel: () -> Unit,
     onDeleteKey: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val provider = providerState.provider
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     var apiKeyInput by remember(provider) { mutableStateOf("") }
     var revealKey by remember(provider) { mutableStateOf(false) }
-    var modelInput by remember(provider, providerState.selectedModel) {
-        mutableStateOf(providerState.selectedModel)
-    }
     var urlInput by remember(provider, providerState.customBaseUrl) {
         mutableStateOf(providerState.customBaseUrl)
     }
-    var modelQuery by remember(provider) { mutableStateOf("") }
 
-    val statusTone = when {
-        isActive -> StatusTone.PRIMARY
-        providerState.hasApiKey -> StatusTone.SUCCESS
-        else -> StatusTone.NEUTRAL
-    }
-    val statusLabel = when {
-        isActive -> "Active"
-        providerState.hasApiKey -> "Saved"
-        else -> "Not set"
-    }
+    val urlChanged = urlInput.trim() != providerState.customBaseUrl
+    val hasEffectiveUrl = !provider.requiresCustomUrl || urlInput.isNotBlank()
+    val canSave = !isBusy && hasEffectiveUrl &&
+        (apiKeyInput.isNotBlank() || (providerState.hasApiKey && urlChanged))
+    val canTest = !isBusy && (apiKeyInput.isNotBlank() || providerState.hasApiKey) &&
+        providerState.selectedModel.isNotBlank() && hasEffectiveUrl
 
-    val modelOptions = remember(providerState.availableModels, modelInput) {
-        (providerState.availableModels + listOf(modelInput.trim()).filter { it.isNotBlank() }).distinct()
-    }
-    val filteredModels = remember(modelOptions, modelQuery) {
-        val q = modelQuery.trim()
-        if (q.isEmpty()) modelOptions.take(24)
-        else modelOptions.filter { it.contains(q, ignoreCase = true) }.take(24)
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.testTag("cloud_setup_sheet_${provider.name}")
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .testTag("cloud_provider_setup_screen_${provider.name}"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(provider.displayName, style = MaterialTheme.typography.titleLarge)
-                    StatusPill(statusLabel, statusTone, leadingDot = true)
-                }
-                if (provider.apiKeyUrl.isNotBlank()) {
-                    FilledTonalButton(
-                        onClick = { runCatching { uriHandler.openUri(provider.apiKeyUrl) } },
-                        shape = RoundedCornerShape(999.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.testTag("cloud_get_key_${provider.name}")
-                    ) {
-                        Text("Get API key", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(15.dp))
+            CloudProviderLogoTile(provider, size = 38.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(provider.displayName, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (provider.supportsNativeWebSearch) "Supports live web search" else "Direct HTTPS API",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            StatusPill(
+                text = if (providerState.hasApiKey) "Saved" else "Not set",
+                tone = if (providerState.hasApiKey) StatusTone.SUCCESS else StatusTone.NEUTRAL,
+                leadingDot = true,
+            )
+        }
+
+        ScreenCard {
+            OutlinedTextField(
+                value = apiKeyInput,
+                onValueChange = { apiKeyInput = it },
+                label = {
+                    Text(
+                        if (providerState.hasApiKey) "Replace saved API key"
+                        else "${provider.shortName} API key (${provider.keyPlaceholder})"
+                    )
+                },
+                placeholder = {
+                    if (providerState.hasApiKey) Text("••••••••••••••• (saved on device)")
+                },
+                singleLine = true,
+                visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                val pasted = context.getSystemService(ClipboardManager::class.java)
+                                    ?.primaryClip
+                                    ?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)
+                                    ?.coerceToText(context)
+                                    ?.toString()
+                                    ?.trim()
+                                    .orEmpty()
+                                if (pasted.isNotEmpty()) apiKeyInput = pasted
+                            },
+                            modifier = Modifier.testTag("cloud_paste_key_${provider.name}")
+                        ) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = "Paste API key")
+                        }
+                        IconButton(onClick = { revealKey = !revealKey }) {
+                            Icon(
+                                if (revealKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (revealKey) "Hide key" else "Show key"
+                            )
+                        }
                     }
-                }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("cloud_key_input_${provider.name}")
+            )
+
+            Text(
+                "Encrypted on-device with Android Keystore.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (provider.requiresCustomUrl) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it.take(256) },
+                    label = { Text("OpenAI-compatible HTTPS base URL") },
+                    placeholder = { Text("https://api.example.com/v1") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_url_input_${provider.name}")
+                )
             }
 
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Button(
+                enabled = canSave,
+                shape = RoundedCornerShape(12.dp),
+                onClick = {
+                    val entered = apiKeyInput.takeIf { it.isNotBlank() }
+                    onSaveAndConnect(entered, providerState.selectedModel, urlInput)
+                    if (entered != null) apiKeyInput = ""
+                },
+                modifier = Modifier.fillMaxWidth().testTag("cloud_save_${provider.name}")
             ) {
-                OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    label = {
-                        Text(
-                            if (providerState.hasApiKey) "Replace saved API key"
-                            else "${provider.shortName} API key (${provider.keyPlaceholder})"
-                        )
-                    },
-                    placeholder = {
-                        if (providerState.hasApiKey) Text("••••••••••••••• (saved on device)")
-                    },
-                    singleLine = true,
-                    visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    val pasted = context.getSystemService(ClipboardManager::class.java)
-                                        ?.primaryClip
-                                        ?.takeIf { it.itemCount > 0 }
-                                        ?.getItemAt(0)
-                                        ?.coerceToText(context)
-                                        ?.toString()
-                                        ?.trim()
-                                        .orEmpty()
-                                    if (pasted.isNotEmpty()) apiKeyInput = pasted
-                                },
-                                modifier = Modifier.testTag("cloud_paste_key_${provider.name}")
-                            ) {
-                                Icon(Icons.Default.ContentPaste, contentDescription = "Paste API key")
-                            }
-                            IconButton(onClick = { revealKey = !revealKey }) {
-                                Icon(
-                                    if (revealKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (revealKey) "Hide key" else "Show key"
-                                )
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("cloud_key_input_${provider.name}")
-                )
+                Text(if (provider.supportsFetchModels) "Save & load models" else "Save key")
+            }
+        }
 
-                Text(
-                    "Encrypted on-device with Android Keystore.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (provider.requiresCustomUrl) {
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it.take(256) },
-                        label = { Text("OpenAI-compatible HTTPS base URL") },
-                        placeholder = { Text("https://api.example.com/v1") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("cloud_url_input_${provider.name}")
-                    )
-                }
-
-                if (!providerState.hasApiKey || apiKeyInput.isNotBlank() || urlInput.trim() != providerState.customBaseUrl) {
-                    FilledTonalButton(
-                        enabled = !isBusy && (apiKeyInput.isNotBlank() || providerState.hasApiKey) &&
-                            (!provider.requiresCustomUrl || urlInput.isNotBlank()),
-                        shape = RoundedCornerShape(12.dp),
-                        onClick = {
-                            val entered = apiKeyInput.takeIf { it.isNotBlank() }
-                            onConnect(entered, modelInput, urlInput)
-                            if (entered != null) apiKeyInput = ""
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("cloud_save_${provider.name}")
-                    ) {
-                        Text(if (provider.supportsFetchModels) "Save & load models" else "Save key")
-                    }
-                }
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        InsetGroup {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !isBusy, onClick = onChangeModel)
+                    .testTag("cloud_change_model_${provider.name}")
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Model", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Selected model",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         StatusPill(
-                            text = if (providerState.fetchedModels.isNotEmpty()) "Live · ${providerState.fetchedModels.size}"
-                            else "Latest presets",
-                            tone = if (providerState.fetchedModels.isNotEmpty()) StatusTone.PRIMARY else StatusTone.NEUTRAL,
+                            text = if (providerState.fetchedModels.isNotEmpty()) {
+                                "Live · ${providerState.fetchedModels.size}"
+                            } else {
+                                "Presets"
+                            },
+                            tone = if (providerState.fetchedModels.isNotEmpty()) StatusTone.PRIMARY else StatusTone.NEUTRAL
                         )
                     }
-                    if (provider.supportsFetchModels && (providerState.hasApiKey || apiKeyInput.isNotBlank())) {
-                        TextButton(
-                            enabled = !isBusy,
-                            onClick = {
-                                val entered = apiKeyInput.takeIf { it.isNotBlank() }
-                                onFetchModels(entered, urlInput)
-                                if (entered != null) apiKeyInput = ""
+                    Text(
+                        text = providerState.selectedModel.ifBlank { "Choose a model" },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "Change",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = canTest,
+                shape = RoundedCornerShape(10.dp),
+                onClick = {
+                    val entered = apiKeyInput.takeIf { it.isNotBlank() }
+                    onTest(entered, providerState.selectedModel, urlInput)
+                    if (entered != null) apiKeyInput = ""
+                },
+                modifier = Modifier.testTag("cloud_test_${provider.name}")
+            ) {
+                Text("Test connection")
+            }
+            Spacer(Modifier.weight(1f))
+            if (providerState.hasApiKey) {
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = {
+                        apiKeyInput = ""
+                        onDeleteKey()
+                    },
+                    modifier = Modifier.testTag("cloud_remove_key_${provider.name}")
+                ) {
+                    Text("Remove key", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        if (!provider.requiresCustomUrl) {
+            DetailDisclosure(
+                title = "Custom endpoint",
+                summary = urlInput.trim().ifBlank { "Default (${provider.shortName})" }
+            ) {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it.take(256) },
+                    label = { Text("Custom HTTPS base URL (optional)") },
+                    placeholder = { Text(provider.defaultBaseUrl) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("cloud_url_input_${provider.name}")
+                )
+                if (urlChanged) {
+                    OutlinedButton(
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = { onSaveUrl(urlInput) }
+                    ) {
+                        Text("Save endpoint")
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = isBusy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+
+        if (providerState.lastStatus.isNotBlank()) {
+            Text(
+                providerState.lastStatus,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isCloudErrorMessage(providerState.lastStatus)) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CloudModelPickerScreen(
+    viewModel: AiCoreViewModel,
+    provider: CloudProviderId?,
+) {
+    if (provider == null) {
+        LaunchedEffect(Unit) { viewModel.navigateBack() }
+        return
+    }
+    val cloudSettings by viewModel.cloudSettings.collectAsState()
+    val busyProvider by viewModel.cloudBusyProvider.collectAsState()
+    val providerState = cloudSettings.providerState(provider)
+
+    CloudModelPickerContent(
+        providerState = providerState,
+        isBusy = busyProvider == provider,
+        onSelectModel = { chosen ->
+            if (viewModel.selectProviderModel(provider, chosen)) {
+                viewModel.navigateBack()
+            }
+        },
+    )
+}
+
+@Composable
+internal fun CloudModelPickerContent(
+    providerState: CloudProviderState,
+    isBusy: Boolean,
+    onSelectModel: (String) -> Unit,
+) {
+    val provider = providerState.provider
+    var customModelInput by remember(provider) { mutableStateOf("") }
+    var modelQuery by remember(provider) { mutableStateOf("") }
+
+    val modelOptions = remember(providerState.availableModels) {
+        providerState.availableModels
+    }
+    val filteredModels = remember(modelOptions, modelQuery) {
+        val q = modelQuery.trim()
+        if (q.isEmpty()) modelOptions
+        else modelOptions.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .testTag("cloud_model_picker_screen_${provider.name}")
+    ) {
+        AnimatedVisibility(visible = isBusy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item("custom_model") {
+                ScreenCard {
+                    Text("Custom model ID", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = customModelInput,
+                            onValueChange = { customModelInput = it.take(128) },
+                            placeholder = {
+                                Text(
+                                    provider.defaultModel.ifBlank { "e.g. gpt-6.2-sol" },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val clean = customModelInput.trim()
+                                    if (clean.isNotEmpty()) onSelectModel(clean)
+                                }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).testTag("cloud_custom_model_input_${provider.name}")
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val clean = customModelInput.trim()
+                                if (clean.isNotEmpty()) onSelectModel(clean)
+                            },
+                            enabled = customModelInput.trim().isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                            modifier = Modifier.testTag("cloud_custom_model_apply_${provider.name}")
                         ) {
-                            Icon(Icons.Default.Refresh, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Refresh")
+                            Text("Apply")
                         }
                     }
                 }
+            }
 
-                if (modelOptions.size > 6) {
+            if (modelOptions.size > 6) {
+                item("search_models") {
                     OutlinedTextField(
                         value = modelQuery,
                         onValueChange = { modelQuery = it.take(64) },
@@ -437,133 +558,99 @@ private fun CloudProviderSetupSheet(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (filteredModels.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        filteredModels.forEach { candidate ->
-                            FilterChip(
-                                selected = modelInput.trim() == candidate,
-                                onClick = { modelInput = candidate },
-                                label = {
-                                    Text(
-                                        candidate,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                        }
-                    }
-                } else if (modelQuery.isNotBlank()) {
-                    Text(
-                        "No models match \"$modelQuery\". Enter any ID under Advanced below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                val trimmedModel = modelInput.trim()
-                val alreadyActive = isActive && trimmedModel == activeCloudModel
-                Button(
-                    enabled = !isBusy && (providerState.hasApiKey || apiKeyInput.isNotBlank()) &&
-                        trimmedModel.isNotBlank() && (!provider.requiresCustomUrl || urlInput.isNotBlank()),
-                    shape = RoundedCornerShape(12.dp),
-                    onClick = {
-                        val entered = apiKeyInput.takeIf { it.isNotBlank() }
-                        if (entered != null || trimmedModel != providerState.selectedModel || urlInput.trim() != providerState.customBaseUrl) {
-                            onSave(entered, trimmedModel, urlInput)
-                            if (entered != null) apiKeyInput = ""
-                        }
-                        onUse(trimmedModel, urlInput.trim().trimEnd('/').ifBlank { provider.defaultBaseUrl })
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("cloud_use_${provider.name}")
-                ) {
-                    Text(if (alreadyActive) "Active in chat" else "Use in chat", fontWeight = FontWeight.SemiBold)
-                }
-
-                DetailDisclosure("Advanced", "Custom model ID, endpoint & connection test") {
-                    OutlinedTextField(
-                        value = modelInput,
-                        onValueChange = { modelInput = it.take(128) },
-                        label = { Text("Model ID") },
-                        placeholder = { Text(provider.defaultModel.ifBlank { "e.g. gpt-6.2-sol" }) },
-                        singleLine = true,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("cloud_model_input_${provider.name}")
+                        modifier = Modifier.fillMaxWidth().testTag("cloud_model_search_${provider.name}")
                     )
+                }
+            }
 
-                    if (!provider.requiresCustomUrl) {
-                        OutlinedTextField(
-                            value = urlInput,
-                            onValueChange = { urlInput = it.take(256) },
-                            label = { Text("Custom HTTPS base URL (optional)") },
-                            placeholder = { Text(provider.defaultBaseUrl) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+            item("models_header") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("Models")
+                    StatusPill(
+                        text = if (providerState.fetchedModels.isNotEmpty()) {
+                            "Live · ${providerState.fetchedModels.size}"
+                        } else {
+                            "Latest presets"
+                        },
+                        tone = if (providerState.fetchedModels.isNotEmpty()) StatusTone.PRIMARY else StatusTone.NEUTRAL,
+                    )
+                }
+            }
+
+            if (filteredModels.isEmpty()) {
+                item("empty_models") {
+                    ScreenCard {
+                        Text(
+                            if (modelQuery.isNotBlank()) {
+                                "No models match \"${modelQuery.trim()}\". Enter a custom model ID above and tap Apply."
+                            } else {
+                                "Enter a custom model ID above and tap Apply, or load models from your endpoint."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            enabled = !isBusy && (apiKeyInput.isNotBlank() || providerState.hasApiKey) &&
-                                trimmedModel.isNotBlank() && (!provider.requiresCustomUrl || urlInput.isNotBlank()),
-                            shape = RoundedCornerShape(10.dp),
-                            onClick = {
-                                val entered = apiKeyInput.takeIf { it.isNotBlank() }
-                                onTest(entered, trimmedModel, urlInput)
-                                if (entered != null) apiKeyInput = ""
+                }
+            } else {
+                items(filteredModels, key = { it }) { candidate ->
+                    val selected = providerState.selectedModel == candidate
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
                             }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("cloud_model_option_$candidate")
+                            .clickable { onSelectModel(candidate) }
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Test connection")
-                        }
-
-                        if (providerState.hasApiKey) {
-                            TextButton(
-                                enabled = !isBusy,
-                                onClick = {
-                                    apiKeyInput = ""
-                                    onDeleteKey()
-                                }
-                            ) {
-                                Text("Remove key", color = MaterialTheme.colorScheme.error)
+                            Text(
+                                text = candidate,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }
-                }
-
-                if (isBusy) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-
-                if (providerState.lastStatus.isNotBlank()) {
-                    val isError = providerState.lastStatus.contains("fail", true) ||
-                        providerState.lastStatus.contains("invalid", true) ||
-                        providerState.lastStatus.contains("error", true) ||
-                        providerState.lastStatus.contains("couldn't", true) ||
-                        providerState.lastStatus.contains("enter ", true) ||
-                        providerState.lastStatus.contains("must be", true)
-                    Text(
-                        providerState.lastStatus,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
                 }
             }
         }
     }
 }
+
+private fun isCloudErrorMessage(status: String): Boolean =
+    status.contains("fail", true) ||
+        status.contains("invalid", true) ||
+        status.contains("error", true) ||
+        status.contains("couldn't", true) ||
+        status.contains("enter ", true) ||
+        status.contains("must be", true)

@@ -6,16 +6,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +73,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
     val destination by viewModel.currentTab.collectAsState()
+    val navigationDepth by viewModel.navigationDepth.collectAsState()
+    val editingCloudProvider by viewModel.editingCloudProvider.collectAsState()
+    val busyCloudProvider by viewModel.cloudBusyProvider.collectAsState()
     val message by viewModel.userMessage.collectAsState()
     val activeModel by viewModel.activeModel.collectAsState()
     val allModels by viewModel.allModels.collectAsState()
@@ -72,6 +84,7 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
     val loadingCount by viewModel.modelLoadCount.collectAsState()
     val composer by chat.composer.collectAsState()
     val allMessages by chat.messages.collectAsState()
+    val uriHandler = LocalUriHandler.current
     val hasMessages = remember(allMessages, composer.conversationId) {
         allMessages.any { it.conversationId == composer.conversationId }
     }
@@ -126,7 +139,14 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                 } else {
                     Column {
                         TopAppBar(
-                            title = { Text(destination.title, style = MaterialTheme.typography.titleLarge) },
+                            title = {
+                                val titleText = when (destination) {
+                                    AppTab.CLOUD_PROVIDER_SETUP -> editingCloudProvider?.displayName ?: destination.title
+                                    AppTab.CLOUD_MODEL_PICKER -> editingCloudProvider?.let { "${it.shortName} models" } ?: destination.title
+                                    else -> destination.title
+                                }
+                                Text(titleText, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
                             navigationIcon = {
                                 if (destination in roots) {
                                     IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("nav_open")) {
@@ -148,6 +168,35 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                                     ) {
                                         Icon(Icons.Default.Refresh, contentDescription = "Refresh connected apps")
                                     }
+                                } else if (destination == AppTab.CLOUD_PROVIDER_SETUP) {
+                                    val provider = editingCloudProvider
+                                    if (provider != null && provider.apiKeyUrl.isNotBlank()) {
+                                        TextButton(
+                                            onClick = { runCatching { uriHandler.openUri(provider.apiKeyUrl) } },
+                                            modifier = Modifier.testTag("cloud_get_key_${provider.name}"),
+                                        ) {
+                                            Text("Get key")
+                                            Spacer(Modifier.width(4.dp))
+                                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(15.dp))
+                                        }
+                                    }
+                                } else if (destination == AppTab.CLOUD_MODEL_PICKER) {
+                                    val provider = editingCloudProvider
+                                    if (provider != null && provider.supportsFetchModels && cloudSettings.providerState(provider).hasApiKey) {
+                                        IconButton(
+                                            onClick = {
+                                                viewModel.fetchCloudProviderModels(
+                                                    provider,
+                                                    null,
+                                                    cloudSettings.providerState(provider).customBaseUrl
+                                                )
+                                            },
+                                            enabled = busyCloudProvider != provider,
+                                            modifier = Modifier.testTag("cloud_refresh_models_${provider.name}"),
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = "Refresh models")
+                                        }
+                                    }
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -168,8 +217,24 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                 }
             },
         ) { insets ->
-            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)) {
-                when (destination) {
+            AnimatedContent(
+                targetState = destination to navigationDepth,
+                contentKey = { it.first },
+                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+                transitionSpec = {
+                    val forward = targetState.second > initialState.second
+                    val backward = targetState.second < initialState.second
+                    when {
+                        forward -> (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 10 }) togetherWith
+                            (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { -it / 14 })
+                        backward -> (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 10 }) togetherWith
+                            (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 14 })
+                        else -> fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+                    }
+                },
+                label = "app_destination_transition",
+            ) { (tab, _) ->
+                when (tab) {
                     AppTab.CHAT -> ChatScreen(
                         chat = chat,
                         isModelLoaded = telemetry.isModelLoaded,
@@ -186,6 +251,8 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                     AppTab.PRIVACY -> PrivacyScreen()
                     AppTab.ADVANCED -> AdvancedSettingsScreen(viewModel)
                     AppTab.CLOUD_APIS -> CloudModelsScreen(viewModel)
+                    AppTab.CLOUD_PROVIDER_SETUP -> CloudProviderSetupScreen(viewModel, editingCloudProvider)
+                    AppTab.CLOUD_MODEL_PICKER -> CloudModelPickerScreen(viewModel, editingCloudProvider)
                     AppTab.MEMORY -> MemorySettings(chat)
                     AppTab.MEMORY_PERFORMANCE -> MemoryPerformanceSettings(viewModel)
                     AppTab.TRANSFER -> TransferSettings(chat)

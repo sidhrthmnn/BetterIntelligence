@@ -78,6 +78,13 @@ internal fun ConversationDrawer(chat: ChatViewModel, selected: AppTab, navigate:
                     shape = RoundedCornerShape(14.dp),
                     placeholder = { Text("Search conversations", style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (query.isNotBlank()) {
+                            IconButton(onClick = { query = ""; chat.search("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -178,14 +185,15 @@ private fun DrawerHeading(text: String) = Text(
 
 private data class DrawerDestination(
     val tab: AppTab,
-    val label: String,
+    val contentDesc: String,
+    val shortLabel: String,
     val icon: ImageVector,
 )
 
 private val drawerDestinations = listOf(
-    DrawerDestination(AppTab.MODELS, "Models", Icons.Default.Memory),
-    DrawerDestination(AppTab.CONNECT, "Connected apps", Icons.Default.Apps),
-    DrawerDestination(AppTab.SETTINGS, "Settings", Icons.Default.Settings),
+    DrawerDestination(AppTab.MODELS, "Models", "Models", Icons.Default.Memory),
+    DrawerDestination(AppTab.CONNECT, "Connected apps", "Apps", Icons.Default.Apps),
+    DrawerDestination(AppTab.SETTINGS, "Settings", "Settings", Icons.Default.Settings),
 )
 
 @Composable
@@ -197,25 +205,37 @@ internal fun ConversationDrawerFooter(selected: AppTab, navigate: (AppTab) -> Un
     ) {
         val scheme = MaterialTheme.colorScheme
         val shape = RoundedCornerShape(12.dp)
-        drawerDestinations.forEach { (tab, label, icon) ->
-            val isSelected = selected == tab
+        drawerDestinations.forEach { dest ->
+            val isSelected = selected == dest.tab
             Surface(
                 shape = shape,
                 color = if (isSelected) scheme.primaryContainer else Color.Transparent,
                 border = if (isSelected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.25f)) else null,
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(56.dp)
                     .clip(shape)
-                    .testTag("nav_" + tab.name)
-                    .selectable(selected = isSelected, role = Role.Tab, onClick = { navigate(tab) }),
+                    .testTag("nav_" + dest.tab.name)
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { navigate(dest.tab) }),
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        modifier = Modifier.size(22.dp),
+                        imageVector = dest.icon,
+                        contentDescription = dest.contentDesc,
+                        modifier = Modifier.size(20.dp),
                         tint = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = dest.shortLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

@@ -442,4 +442,28 @@ class CloudModelsTest {
             db.close()
         }
     }
+
+    @Test
+    fun setSelectedModelUpdatesProviderAndActiveSelectionAndRejectsBlank() {
+        val store = CloudCredentialsStore.get(context)
+        store.clearAll()
+        try {
+            // Custom provider can set a model before URL/key are saved
+            store.setSelectedModel(CloudProviderId.CUSTOM, "  my-local-llama  ")
+            assertEquals("my-local-llama", store.state.value.providerState(CloudProviderId.CUSTOM).selectedModel)
+
+            // Updating active provider's model also keeps activeSelection in sync
+            store.saveProviderConfig(CloudProviderId.OPENAI, "sk-openai-secret-1234", "gpt-6.2-sol", "")
+            store.selectCloud(CloudProviderId.OPENAI, "gpt-6.2-sol", CloudProviderId.OPENAI.defaultBaseUrl)
+            store.setSelectedModel(CloudProviderId.OPENAI, "gpt-6.2-astra")
+
+            val updated = store.state.value
+            assertEquals("gpt-6.2-astra", updated.providerState(CloudProviderId.OPENAI).selectedModel)
+            assertEquals("gpt-6.2-astra", (updated.activeSelection as ActiveModelSelection.Cloud).modelId)
+
+            assertTrue(runCatching { store.setSelectedModel(CloudProviderId.OPENAI, "   ") }.isFailure)
+        } finally {
+            store.clearAll()
+        }
+    }
 }

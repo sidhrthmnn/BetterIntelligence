@@ -30,7 +30,7 @@ class ConversationDrawerFooterTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun footerHasThreeAccessibleIconOnlyDestinations() {
+    fun footerHasThreeLabeledAccessibleDestinations() {
         val selected = mutableStateOf(AppTab.CHAT)
         compose.setContent {
             MyApplicationTheme {
@@ -39,13 +39,13 @@ class ConversationDrawerFooterTest {
                 }
             }
         }
-        for ((tab, label) in listOf(
-            AppTab.MODELS to "Models",
-            AppTab.CONNECT to "Connected apps",
-            AppTab.SETTINGS to "Settings",
+        for ((tab, contentDesc, shortLabel) in listOf(
+            Triple(AppTab.MODELS, "Models", "Models"),
+            Triple(AppTab.CONNECT, "Connected apps", "Apps"),
+            Triple(AppTab.SETTINGS, "Settings", "Settings"),
         )) {
-            compose.onNodeWithText(label).assertDoesNotExist()
-            compose.onNode(hasTestTag("nav_" + tab.name) and hasContentDescription(label))
+            compose.onNodeWithText(shortLabel).assertIsDisplayed()
+            compose.onNode(hasTestTag("nav_" + tab.name) and hasContentDescription(contentDesc))
                 .assertIsDisplayed()
                 .performClick()
                 .assertIsSelected()

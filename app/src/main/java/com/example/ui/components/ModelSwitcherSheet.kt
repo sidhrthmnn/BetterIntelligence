@@ -1,10 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,14 +51,16 @@ internal fun ModelSwitcherSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Switch AI model", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Cloud models are optional for Better Intelligence chat. Connected apps always use local models.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Switch AI model", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Choose the model used for Better Intelligence chat.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             LazyColumn(
                 Modifier.heightIn(max = 440.dp),
@@ -69,91 +72,90 @@ internal fun ModelSwitcherSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SectionLabel("Cloud frontier models")
-                        TextButton(onClick = { onDismiss(); onOpenCloudSettings() }) {
+                        SectionLabel("Cloud")
+                        TextButton(
+                            onClick = { onDismiss(); onOpenCloudSettings() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
                             Text("Manage API keys")
                         }
                     }
                 }
 
-                if (configuredCloud.isEmpty()) {
-                    item("no_cloud") {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth().clickable { onDismiss(); onOpenCloudSettings() }
-                        ) {
-                            Row(
-                                Modifier.padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
-                                Column(Modifier.weight(1f)) {
-                                    Text("No cloud API keys added", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "Add OpenAI, Claude, Gemini, Grok, Perplexity, DeepSeek & more",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    items(configuredCloud, key = { "cloud_${it.provider.name}" }) { providerState ->
-                        val isSelected = activeCloud?.first?.provider == providerState.provider
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                            else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("switcher_cloud_${providerState.provider.name}")
-                                .clickable {
-                                    consent = CloudChatConsent(
-                                        providerState.provider, providerState.selectedModel, providerState.effectiveBaseUrl
-                                    )
-                                }
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CloudProviderLogoTile(providerState.provider)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        "${providerState.provider.shortName} · ${providerState.selectedModel}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        if (providerState.provider.supportsNativeWebSearch && cloudSettings.cloudWebSearchDefault) {
-                                            Icon(Icons.Default.Public, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.secondary)
-                                            Text(
-                                                "Native web search",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                        } else {
-                                            Text(
-                                                "Cloud LLM",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                item("cloud_group") {
+                    InsetGroup {
+                        if (configuredCloud.isEmpty()) {
+                            SettingsNavigationRow(
+                                title = "Add a cloud API key",
+                                subtitle = "OpenAI, Claude, Gemini, Grok, Perplexity & more",
+                                icon = Icons.Default.Cloud,
+                                onClick = { onDismiss(); onOpenCloudSettings() }
+                            )
+                        } else {
+                            configuredCloud.forEachIndexed { index, providerState ->
+                                val isSelected = activeCloud?.first?.provider == providerState.provider
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                            else Color.Transparent
+                                        )
+                                        .testTag("switcher_cloud_${providerState.provider.name}")
+                                        .clickable {
+                                            consent = CloudChatConsent(
+                                                providerState.provider,
+                                                providerState.selectedModel,
+                                                providerState.effectiveBaseUrl
                                             )
                                         }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CloudProviderLogoTile(providerState.provider, size = 36.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "${providerState.provider.shortName} · ${providerState.selectedModel}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (providerState.provider.supportsNativeWebSearch && cloudSettings.cloudWebSearchDefault) {
+                                                Icon(
+                                                    Icons.Default.Public,
+                                                    null,
+                                                    Modifier.size(13.dp),
+                                                    tint = MaterialTheme.colorScheme.secondary
+                                                )
+                                                Text(
+                                                    "Web search enabled",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.secondary
+                                                )
+                                            } else {
+                                                Text(
+                                                    providerState.provider.displayName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            "Active",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     }
                                 }
-                                if (isSelected) {
-                                    Icon(Icons.Default.CheckCircle, "Active", tint = MaterialTheme.colorScheme.primary)
-                                }
+                                if (index < configuredCloud.lastIndex) SettingsRowDivider()
                             }
                         }
                     }
@@ -161,83 +163,86 @@ internal fun ModelSwitcherSheet(
 
                 item("local_header") {
                     Row(
-                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SectionLabel("On-device local models")
-                        TextButton(onClick = { onDismiss(); onOpenModelLibrary() }) {
-                            Text("Browse BI & Hub")
+                        SectionLabel("On-device")
+                        TextButton(
+                            onClick = { onDismiss(); onOpenModelLibrary() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Browse library")
                         }
                     }
                 }
 
-                if (installedModels.isEmpty()) {
-                    item("no_local") {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth().clickable { onDismiss(); onOpenModelLibrary() }
-                        ) {
-                            Row(
-                                Modifier.padding(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Memory, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column(Modifier.weight(1f)) {
-                                    Text("No local models downloaded", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "Download BI One or open Hugging Face models in Models",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                item("local_group") {
+                    InsetGroup {
+                        if (installedModels.isEmpty()) {
+                            SettingsNavigationRow(
+                                title = "No local models downloaded",
+                                subtitle = "Download BI One or Hugging Face models",
+                                icon = Icons.Default.Memory,
+                                onClick = { onDismiss(); onOpenModelLibrary() }
+                            )
+                        } else {
+                            installedModels.forEachIndexed { index, model ->
+                                val isSelected = activeCloud == null && activeLocalModelId == model.id
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                            else Color.Transparent
+                                        )
+                                        .testTag("switcher_local_${model.id}")
+                                        .clickable {
+                                            onSelectLocalModel(model)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(36.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Default.Memory,
+                                                null,
+                                                Modifier.size(19.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            model.name.substringBefore(" · "),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${model.quantization} · ${ModelPresentation.size(model.fileSizeMb)} · Offline",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Default.CheckCircle,
+                                            "Active",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
-                            }
-                        }
-                    }
-                } else {
-                    items(installedModels, key = { "local_${it.id}" }) { model ->
-                        val isSelected = activeCloud == null && activeLocalModelId == model.id
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                            else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("switcher_local_${model.id}")
-                                .clickable {
-                                    onSelectLocalModel(model)
-                                    onDismiss()
-                                }
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Default.Memory, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        model.name,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "${model.quantization} · ${ModelPresentation.size(model.fileSizeMb)} · Offline",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (isSelected) {
-                                    Icon(Icons.Default.CheckCircle, "Active", tint = MaterialTheme.colorScheme.primary)
-                                }
+                                if (index < installedModels.lastIndex) SettingsRowDivider()
                             }
                         }
                     }
@@ -245,6 +250,7 @@ internal fun ModelSwitcherSheet(
             }
         }
     }
+
     consent?.let { selection ->
         CloudChatConsentDialog(
             selection = selection,

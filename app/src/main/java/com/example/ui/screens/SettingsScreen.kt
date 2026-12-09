@@ -45,10 +45,10 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
     val cloudSettings by viewModel.cloudSettings.collectAsState()
     val activeCloud = cloudSettings.activeCloudOrNull()
     val configuredCount = cloudSettings.configuredProviders().size
-    val cloudSubtitle = when {
-        activeCloud != null -> "Active: ${activeCloud.first.provider.shortName} · ${activeCloud.second}"
-        configuredCount > 0 -> "$configuredCount ${if (configuredCount == 1) "provider" else "providers"} configured"
-        else -> "OpenAI, Claude, Gemini, Grok & more"
+    val cloudSubtitle = if (configuredCount > 0) {
+        "$configuredCount ${if (configuredCount == 1) "provider" else "providers"} configured"
+    } else {
+        "OpenAI, Claude, Gemini, Grok & more"
     }
     var assignments by remember { mutableStateOf(false) }
     var downloadsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -327,11 +327,11 @@ fun PrivacyScreen() {
                 StatusPill("Private by design", StatusTone.SUCCESS, leadingDot = true)
                 Text("Local or your own Cloud API", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Local models run 100% offline on this phone. If you configure and select a cloud API key, requests are sent directly to that provider using encrypted on-device credentials.",
+                    "Local models run 100% offline on this phone. Chat or explicitly approved connected apps use a cloud provider only when you opt in with your own encrypted API key.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "Connected apps only see the permissions and memory scopes you grant.",
+                    "Connected apps only see the permissions, model assignment, and memory scopes you grant.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

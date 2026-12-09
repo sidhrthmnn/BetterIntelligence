@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -240,8 +245,13 @@ fun ConnectScreen(viewModel: AiCoreViewModel) {
             item {
                 DetailDisclosure("Connection help") {
                     Text(
-                        "Open the other app, select Better Intelligence, then run an AI action. Review its request here.",
+                        "Allowed apps receive text and media AI, structured results, app context, and eligible shared memories. Model downloads still require approval.",
                         style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Open the other app, select Better Intelligence, then run an AI action. Review its request here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         "Pull down or tap Refresh to scan compatible apps, keyboards, and system apps on this device.",
@@ -343,10 +353,10 @@ private fun AppAccessCard(
             }
             if (!policy.isBlocked) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Allow app access", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Text and media AI, structured results, app context, and access to read or write eligible shared memories. Each model download still needs approval.",
+                            "AI responses, context & shared memory",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -415,58 +425,64 @@ private fun AppAccessCard(
                     }
                 }
             }
-            if (expanded && (connected || policy.isBlocked)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Text(policy.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (connected) {
-                    PreferredModelSelectionRow(
-                        packageName = policy.packageName,
-                        selectedId = policy.primaryModelId,
-                        assignedCloud = assignedCloud,
-                        models = textModels,
-                        configuredCloud = configuredCloud,
-                        onSelectLocal = { viewModel.updateClientPrimaryModel(policy, it) },
-                        onSelectCloud = { pState ->
-                            pendingCloudConsent = ClientCloudConsent(
-                                appName = policy.appName,
-                                packageName = policy.packageName,
-                                provider = pState.provider,
-                                model = pState.selectedModel,
-                                endpoint = pState.effectiveBaseUrl,
+            AnimatedVisibility(
+                visible = expanded && (connected || policy.isBlocked),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(policy.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (connected) {
+                        PreferredModelSelectionRow(
+                            packageName = policy.packageName,
+                            selectedId = policy.primaryModelId,
+                            assignedCloud = assignedCloud,
+                            models = textModels,
+                            configuredCloud = configuredCloud,
+                            onSelectLocal = { viewModel.updateClientPrimaryModel(policy, it) },
+                            onSelectCloud = { pState ->
+                                pendingCloudConsent = ClientCloudConsent(
+                                    appName = policy.appName,
+                                    packageName = policy.packageName,
+                                    provider = pState.provider,
+                                    model = pState.selectedModel,
+                                    endpoint = pState.effectiveBaseUrl,
+                                )
+                            },
+                        )
+                        ModelSelectionRow(
+                            label = "Fallback text model",
+                            defaultLabel = if (assignedCloud != null) "None" else "Default",
+                            selectedId = policy.fallbackModelId,
+                            models = textModels,
+                            onSelect = { viewModel.updateClientFallbackModel(policy, it) }
+                        )
+                        if (assignedCloud != null) {
+                            Text(
+                                "Local model used only if cloud fails or is offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                        },
-                    )
-                    ModelSelectionRow(
-                        label = "Fallback text model",
-                        defaultLabel = if (assignedCloud != null) "None" else "Default",
-                        selectedId = policy.fallbackModelId,
-                        models = textModels,
-                        onSelect = { viewModel.updateClientFallbackModel(policy, it) }
-                    )
-                    if (assignedCloud != null) {
-                        Text(
-                            "Local model used only if cloud fails or is offline.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        }
+                        Text("Requests per minute: ${policy.rateLimitPerMin}", style = MaterialTheme.typography.bodyMedium)
+                        Slider(
+                            value = policy.rateLimitPerMin.toFloat().coerceIn(1f, 120f),
+                            onValueChange = { viewModel.updatePolicyRateLimit(policy, it.toInt()) },
+                            valueRange = 1f..120f,
+                            steps = 118
                         )
                     }
-                    Text("Requests per minute: ${policy.rateLimitPerMin}", style = MaterialTheme.typography.bodyMedium)
-                    Slider(
-                        value = policy.rateLimitPerMin.toFloat().coerceIn(1f, 120f),
-                        onValueChange = { viewModel.updatePolicyRateLimit(policy, it.toInt()) },
-                        valueRange = 1f..120f,
-                        steps = 118
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { viewModel.toggleClientBlocked(policy.packageName, !policy.isBlocked) }) {
-                        Text(if (policy.isBlocked) "Unblock app" else "Block app")
-                    }
-                    TextButton(
-                        onClick = { viewModel.deleteClientPolicy(policy.packageName) },
-                        modifier = Modifier.testTag("remove_app_${policy.packageName}"),
-                    ) {
-                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { viewModel.toggleClientBlocked(policy.packageName, !policy.isBlocked) }) {
+                            Text(if (policy.isBlocked) "Unblock app" else "Block app")
+                        }
+                        TextButton(
+                            onClick = { viewModel.deleteClientPolicy(policy.packageName) },
+                            modifier = Modifier.testTag("remove_app_${policy.packageName}"),
+                        ) {
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -540,10 +556,10 @@ private fun DetectedAppCard(
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Allow app access", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Text and media AI, structured results, app context, and access to read or write eligible shared memories. Each model download still needs approval.",
+                        "AI responses, context & shared memory",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -67,116 +74,130 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
         onDismissRequest = onClose,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (type == null) {
-                Text(focus?.name?.substringBefore(" · ") ?: "AI assignments", style = MaterialTheme.typography.headlineSmall)
-                for (item in types) {
-                    val config = settings.getValue(item)
-                    val compatible = installed.any { item in TaskModels.capabilities(it) }
-                    val summary = when {
-                        !config.enabled -> "Off"
-                        item == TaskType.SPEECH_GENERATION -> "Android offline voice"
-                        config.primaryId != null && name(config.primaryId) == null -> "Primary model missing"
-                        name(config.primaryId) != null -> "Primary: ${name(config.primaryId)}"
-                        !compatible -> "Install a compatible model"
-                        config.auto -> "Automatic"
-                        item in TaskModels.text && name(primaryId) != null -> "Text default: ${name(primaryId)}"
-                        else -> "Choose a model"
-                    }
-                    Surface(
-                        onClick = { selected = item },
-                        modifier = Modifier.fillMaxWidth().testTag("assign_task_${item.name}"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(item.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    listOfNotNull(summary, name(config.fallbackId)?.let { "Fallback: $it" }).joinToString("\n"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                if (focus == null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    TaskSwitch("Automatic text fallback", autoFallback) { viewModel.setAutoRamFallback(it) }
-                    if (autoFallback) {
-                        fallback?.let {
-                            Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            } else {
-                TextButton(
-                    onClick = { selected = null },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("All assignments")
-                }
-                Text(type.label, style = MaterialTheme.typography.headlineSmall)
-                val configured = settings.getValue(type)
-                TaskSwitch("Enabled", configured.enabled) { enabled -> viewModel.updateTaskSettings(type) { it.copy(enabled = enabled) } }
-                if (type == TaskType.SPEECH_GENERATION) {
-                    Text(
-                        "Uses an installed Android voice that works offline.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        AnimatedContent(
+            targetState = type,
+            transitionSpec = {
+                if (targetState != null && initialState == null) {
+                    (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 10 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { -it / 14 })
                 } else {
-                    val ids = installed.filter { type in TaskModels.capabilities(it) }.map { it.id }
-                    fun primary(id: Long?) = name(id) ?: if (id != null) "Model missing" else if (type in TaskModels.text) "Text default" else "No preference"
-                    fun backup(id: Long?) = name(id) ?: if (id != null) "Model missing" else "None"
-                    TaskSwitch("Automatic selection", configured.auto) { auto -> viewModel.updateTaskSettings(type) { it.copy(auto = auto) } }
-                    OptionMenu("Primary model", configured.primaryId, listOf<Long?>(null) + ids, ::primary) { id ->
-                        viewModel.updateTaskSettings(type) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
-                    }
-                    OptionMenu("Fallback model", configured.fallbackId, listOf<Long?>(null) + ids.filter { it != configured.primaryId }, ::backup) { id ->
-                        viewModel.updateTaskSettings(type) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
-                    }
-                    if (focus?.id in ids) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val id = focus?.id
-                            Button(
-                                enabled = id != configured.primaryId,
-                                shape = RoundedCornerShape(12.dp),
-                                onClick = {
-                                    viewModel.updateTaskSettings(type) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
+                    (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { -it / 10 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutHorizontally(tween(200)) { it / 14 })
+                }
+            },
+            label = "ai_assignments_transition",
+        ) { selectedType ->
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (selectedType == null) {
+                    Text(focus?.name?.substringBefore(" · ") ?: "AI assignments", style = MaterialTheme.typography.headlineSmall)
+                    for (item in types) {
+                        val config = settings.getValue(item)
+                        val compatible = installed.any { item in TaskModels.capabilities(it) }
+                        val summary = when {
+                            !config.enabled -> "Off"
+                            item == TaskType.SPEECH_GENERATION -> "Android offline voice"
+                            config.primaryId != null && name(config.primaryId) == null -> "Primary model missing"
+                            name(config.primaryId) != null -> "Primary: ${name(config.primaryId)}"
+                            !compatible -> "Install a compatible model"
+                            config.auto -> "Automatic"
+                            item in TaskModels.text && name(primaryId) != null -> "Text default: ${name(primaryId)}"
+                            else -> "Choose a model"
+                        }
+                        Surface(
+                            onClick = { selected = item },
+                            modifier = Modifier.fillMaxWidth().testTag("assign_task_${item.name}"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(item.label, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        listOfNotNull(summary, name(config.fallbackId)?.let { "Fallback: $it" }).joinToString("\n"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            ) { Text("Set as primary") }
-                            OutlinedButton(
-                                enabled = id != configured.primaryId && id != configured.fallbackId,
-                                shape = RoundedCornerShape(12.dp),
-                                onClick = {
-                                    viewModel.updateTaskSettings(type) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
-                                }
-                            ) { Text("Set as fallback") }
+                                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
-                    val backends = if (type in TaskModels.text) buildList {
-                        add(ProcessingMode.AUTO); add(ProcessingMode.CPU)
-                        if (acceleration.gpuAvailable) add(ProcessingMode.GPU)
-                        if (BuildConfig.QUALCOMM_NPU_ENABLED && acceleration.npuAvailable) add(ProcessingMode.NPU)
-                    } else listOf(ProcessingMode.AUTO, ProcessingMode.CPU)
-                    OptionMenu("Processor", configured.backend, backends, { it.title }) { backend ->
-                        viewModel.updateTaskSettings(type) { it.copy(backend = backend) }
+                    if (focus == null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        TaskSwitch("Automatic text fallback", autoFallback) { viewModel.setAutoRamFallback(it) }
+                        if (autoFallback) {
+                            fallback?.let {
+                                Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
-                    if (type != TaskType.EMBEDDINGS) {
-                        OptionMenu("Quality", configured.quality, TaskQuality.entries, { it.label }) { quality ->
-                            viewModel.updateTaskSettings(type) { it.copy(quality = quality) }
+                } else {
+                    TextButton(
+                        onClick = { selected = null },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("All assignments")
+                    }
+                    Text(selectedType.label, style = MaterialTheme.typography.headlineSmall)
+                    val configured = settings.getValue(selectedType)
+                    TaskSwitch("Enabled", configured.enabled) { enabled -> viewModel.updateTaskSettings(selectedType) { it.copy(enabled = enabled) } }
+                    if (selectedType == TaskType.SPEECH_GENERATION) {
+                        Text(
+                            "Uses an installed Android voice that works offline.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val ids = installed.filter { selectedType in TaskModels.capabilities(it) }.map { it.id }
+                        fun primary(id: Long?) = name(id) ?: if (id != null) "Model missing" else if (selectedType in TaskModels.text) "Text default" else "No preference"
+                        fun backup(id: Long?) = name(id) ?: if (id != null) "Model missing" else "None"
+                        TaskSwitch("Automatic selection", configured.auto) { auto -> viewModel.updateTaskSettings(selectedType) { it.copy(auto = auto) } }
+                        OptionMenu("Primary model", configured.primaryId, listOf<Long?>(null) + ids, ::primary) { id ->
+                            viewModel.updateTaskSettings(selectedType) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
+                        }
+                        OptionMenu("Fallback model", configured.fallbackId, listOf<Long?>(null) + ids.filter { it != configured.primaryId }, ::backup) { id ->
+                            viewModel.updateTaskSettings(selectedType) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
+                        }
+                        if (focus?.id in ids) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val id = focus?.id
+                                Button(
+                                    enabled = id != configured.primaryId,
+                                    shape = RoundedCornerShape(12.dp),
+                                    onClick = {
+                                        viewModel.updateTaskSettings(selectedType) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
+                                    }
+                                ) { Text("Set as primary") }
+                                OutlinedButton(
+                                    enabled = id != configured.primaryId && id != configured.fallbackId,
+                                    shape = RoundedCornerShape(12.dp),
+                                    onClick = {
+                                        viewModel.updateTaskSettings(selectedType) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
+                                    }
+                                ) { Text("Set as fallback") }
+                            }
+                        }
+                        val backends = if (selectedType in TaskModels.text) buildList {
+                            add(ProcessingMode.AUTO); add(ProcessingMode.CPU)
+                            if (acceleration.gpuAvailable) add(ProcessingMode.GPU)
+                            if (BuildConfig.QUALCOMM_NPU_ENABLED && acceleration.npuAvailable) add(ProcessingMode.NPU)
+                        } else listOf(ProcessingMode.AUTO, ProcessingMode.CPU)
+                        OptionMenu("Processor", configured.backend, backends, { it.title }) { backend ->
+                            viewModel.updateTaskSettings(selectedType) { it.copy(backend = backend) }
+                        }
+                        if (selectedType != TaskType.EMBEDDINGS) {
+                            OptionMenu("Quality", configured.quality, TaskQuality.entries, { it.label }) { quality ->
+                                viewModel.updateTaskSettings(selectedType) { it.copy(quality = quality) }
+                            }
                         }
                     }
                 }

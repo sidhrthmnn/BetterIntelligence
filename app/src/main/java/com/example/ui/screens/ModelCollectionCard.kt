@@ -38,13 +38,12 @@ internal fun ModelCollectionSummary(
 ) {
     ScreenCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
-                storage?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                val summaryLine = listOfNotNull(storage, memory).joinToString(" · ")
+                    .ifBlank { "Checking available RAM…" }
                 Text(
-                    memory ?: "Checking available RAM…",
+                    summaryLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("model_ram_summary")
@@ -67,7 +66,7 @@ internal fun ModelCollectionSummary(
             val used = (totalRamMb - availableRamMb).coerceAtLeast(0L)
             UsageMeter(
                 label = "Device RAM",
-                detail = "${ModelPresentation.size(used)} used · ${ModelPresentation.size(availableRamMb)} free",
+                detail = "${ModelPresentation.size(used)} / ${ModelPresentation.size(totalRamMb)}",
                 progress = (used.toFloat() / totalRamMb.toFloat()).coerceIn(0f, 1f),
                 tone = StatusTone.PRIMARY
             )
@@ -125,12 +124,14 @@ internal fun ModelCollectionCard(
                 )
                 Text(
                     if (biMeta != null) {
-                        "${biMeta.developer} · v${biMeta.version} · ${model.parameterCount} · ${model.quantization} · ${biMeta.releaseStatus}"
+                        "${model.parameterCount} · ${model.quantization} · ${ModelPresentation.size(model.fileSizeMb)}"
                     } else {
                         "${model.filename.substringAfterLast('.').uppercase()} · ${ModelPresentation.size(model.fileSizeMb)}"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box {
@@ -189,29 +190,6 @@ internal fun ModelCollectionCard(
                 }
             }
 
-            if (biMeta != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "Capabilities: ${model.capabilities}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (biMeta.benchmarkSummary.isNotBlank()) {
-                            Text(
-                                "Benchmarks: ${biMeta.benchmarkSummary}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
             if (assignments.isNotEmpty() && model.isInstalled) {
                 val names = assignments.take(2).joinToString(" · ") { assignment ->
                     assignment.type.label + if (!assignment.enabled) " (off)" else if (assignment.fallback) " fallback" else " primary"
@@ -230,57 +208,69 @@ internal fun ModelCollectionCard(
                 )
             }
 
-            Text(
-                if (loaded) "${ModelPresentation.size(required)} estimated RAM"
-                else "${ModelPresentation.size(required)} RAM · ${compatibility.substringAfter(" · ")}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (compatibility.startsWith("Can't run")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("model_memory_${model.id}")
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (loaded) "${ModelPresentation.size(required)} RAM"
+                    else "${ModelPresentation.size(required)} RAM · ${compatibility.substringAfter(" · ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (compatibility.startsWith("Can't run")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp).testTag("model_memory_${model.id}"),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            if (model.isInstalled && TaskType.TEXT_GENERATION in tasks && !inDownloads) {
-                val textFits = ModelPresentation.memoryLabel(
-                    ModelPresentation.estimatedRam(model, contextSize, "Text"),
-                    profile,
-                    false,
-                    memoryCapMb
-                ).startsWith("Can run ·")
-                if (!loaded && !loading) {
+                if (model.isInstalled && TaskType.TEXT_GENERATION in tasks && !inDownloads) {
+                    val textFits = ModelPresentation.memoryLabel(
+                        ModelPresentation.estimatedRam(model, contextSize, "Text"),
+                        profile,
+                        false,
+                        memoryCapMb
+                    ).startsWith("Can run ·")
+                    if (!loaded && !loading) {
+                        FilledTonalButton(
+                            onClick = use,
+                            enabled = !busy && textFits,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("load_model_${model.id}")
+                        ) { Text("Set default") }
+                    }
+                } else if (model.isInstalled && !inDownloads && tasks.isNotEmpty()) {
                     FilledTonalButton(
-                        onClick = use,
-                        enabled = !busy && textFits,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("load_model_${model.id}")
-                    ) { Text("Set as text default") }
+                        onClick = assign,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) { Text("Assign") }
+                } else if (!model.isInstalled) {
+                    val pending = ModelPresentation.hasTransfer(model)
+                    Button(
+                        onClick = download,
+                        enabled = canDownload || ModelPresentation.transferring(model),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("download_model_${model.id}")
+                    ) {
+                        Icon(Icons.Default.Download, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (ModelPresentation.transferring(model)) "View"
+                            else if (pending) "Resume"
+                            else "Download"
+                        )
+                    }
                 }
-            } else if (model.isInstalled && !inDownloads && tasks.isNotEmpty()) {
-                FilledTonalButton(
-                    onClick = assign,
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Assign to tasks") }
-            } else if (!model.isInstalled) {
-                if (!canDownload) {
-                    Text(
-                        "Free storage to download",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                val pending = ModelPresentation.hasTransfer(model)
-                Button(
-                    onClick = download,
-                    enabled = canDownload || ModelPresentation.transferring(model),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("download_model_${model.id}")
-                ) {
-                    Icon(Icons.Default.Download, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (ModelPresentation.transferring(model)) "View download"
-                        else if (pending) "Resume download"
-                        else "Download"
-                    )
-                }
+            }
+
+            if (!model.isInstalled && !canDownload) {
+                Text(
+                    "Free storage to download",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             if (loading) {

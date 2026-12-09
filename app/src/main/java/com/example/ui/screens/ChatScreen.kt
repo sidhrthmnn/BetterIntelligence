@@ -8,6 +8,13 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -178,19 +185,33 @@ internal fun ChatScreen(
                             )
                         }
                     }
-                    if (awayFromLatest) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = awayFromLatest,
+                        enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                    ) {
                         SmallFloatingActionButton(
                             onClick = { scope.launch { list.scrollToItem(0) } },
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = colors.text,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).testTag("chat_latest"),
+                            modifier = Modifier.testTag("chat_latest"),
                         ) {
                             Icon(Icons.Default.KeyboardArrowDown, "Jump to latest")
                         }
                     }
                 }
             }
-            live?.let { info ->
+            var lastPhase by remember { mutableStateOf("") }
+            LaunchedEffect(live?.phase) {
+                val p = live?.phase
+                if (!p.isNullOrBlank()) lastPhase = p
+            }
+            AnimatedVisibility(
+                visible = live != null,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -198,7 +219,7 @@ internal fun ChatScreen(
                     modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("chat_phase"),
                 ) {
                     Text(
-                        text = info.phase,
+                        text = live?.phase ?: lastPhase,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.secondary,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),

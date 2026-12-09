@@ -159,6 +159,22 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         }
     }
 
+    fun setSelectedModel(provider: CloudProviderId, modelId: String) {
+        synchronized(lock) {
+            ensureKeysLoadedLocked()
+            val cleanModel = modelId.trim()
+            require(cleanModel.isNotEmpty()) { "Enter a model ID." }
+            val editor = prefs.edit().putString(prefModel(provider), cleanModel)
+            if (prefs.getString(PREF_ACTIVE_MODE, MODE_LOCAL) == MODE_CLOUD &&
+                CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null)) == provider
+            ) {
+                editor.putString(PREF_ACTIVE_MODEL, cleanModel)
+            }
+            editor.apply()
+            _state.value = readStateLocked()
+        }
+    }
+
     fun setCloudWebSearchDefault(enabled: Boolean) {
         synchronized(lock) {
             prefs.edit().putBoolean(PREF_WEB_SEARCH_DEFAULT, enabled).apply()

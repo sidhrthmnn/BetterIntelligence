@@ -34,9 +34,11 @@ import com.example.tasks.TaskModels
 import com.example.tasks.TaskType
 import com.example.ui.AiCoreViewModel
 import com.example.ui.components.HuggingFaceDiscoveryCard
+import com.example.ui.components.InsetGroup
 import com.example.ui.components.ScreenCard
 import com.example.ui.components.SectionLabel
 import com.example.ui.components.SegmentedTabs
+import com.example.ui.components.SettingsNavigationRow
 
 @Composable
 fun ModelsScreen(viewModel: AiCoreViewModel) {
@@ -60,7 +62,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     val activeCloud = cloudSettings.activeCloudOrNull()
     val context = LocalContext.current
 
-    var source by rememberSaveable { mutableStateOf("my_models") }
+    val source by viewModel.modelsTabSource.collectAsState()
     var installedQuery by rememberSaveable { mutableStateOf("") }
     var detailsId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showAssignments by rememberSaveable { mutableStateOf(false) }
@@ -73,7 +75,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     val listState = rememberLazyListState()
 
     fun showSource(next: String) {
-        source = next
+        viewModel.setModelsTabSource(next)
         revealFrom = null
     }
 
@@ -146,11 +148,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                 },
                 onSelect = { showSource(it) },
                 badge = { key ->
-                    when {
-                        key == "my_models" && transferBadge > 0 -> transferBadge.toString()
-                        key == "cloud" && activeCloud != null -> "ON"
-                        else -> null
-                    }
+                    if (key == "my_models" && transferBadge > 0) transferBadge.toString() else null
                 },
                 itemModifier = { key -> Modifier.testTag("model_source_$key") }
             )
@@ -186,9 +184,14 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                 "my_models" -> {
                     if (activeCloud != null) {
                         item("active_cloud_banner") {
-                            ScreenCard {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Row(
-                                    Modifier.fillMaxWidth(),
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -197,21 +200,18 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Default.Cloud, null, tint = MaterialTheme.colorScheme.primary)
-                                        Column {
-                                            Text(
-                                                "Cloud active · ${activeCloud.first.provider.shortName}",
-                                                style = MaterialTheme.typography.titleSmall
-                                            )
-                                            Text(
-                                                "${activeCloud.second} is answering Better Intelligence chat only. Connected apps use local models. Tap Use on a local model to switch back.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        Icon(Icons.Default.Cloud, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            "Chat: ${activeCloud.first.provider.shortName} · ${activeCloud.second}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
-                                    TextButton(onClick = { viewModel.selectLocalMode() }) {
-                                        Text("Use Local")
+                                    TextButton(
+                                        onClick = { viewModel.selectLocalMode() },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Use local")
                                     }
                                 }
                             }
@@ -236,17 +236,23 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                     }
 
                     item("installed_controls") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (installed.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { openAssignments() },
-                                    modifier = Modifier.fillMaxWidth().testTag("model_assignments"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("AI assignments")
+                                    SectionLabel("Installed")
+                                    TextButton(
+                                        onClick = { openAssignments() },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        modifier = Modifier.testTag("model_assignments"),
+                                    ) {
+                                        Icon(Icons.Default.Tune, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("AI assignments")
+                                    }
                                 }
                             }
                             if (installed.size >= 4 || installedQuery.isNotBlank()) {
@@ -370,35 +376,14 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
 
             if (source == "bi") {
                 item("bi_hub_shortcut") {
-                    ScreenCard {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Public, null, tint = MaterialTheme.colorScheme.secondary)
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Want Qwen, Llama, Gemma, or DeepSeek?", style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        "Browse and download any GGUF or LiteRT-LM model directly in the Hub tab.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            FilledTonalButton(
-                                onClick = { showSource("hub") },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("open_hub_from_bi_btn")
-                            ) {
-                                Text("Open Hub")
-                            }
-                        }
+                    InsetGroup {
+                        SettingsNavigationRow(
+                            title = "Explore more open models",
+                            subtitle = "Browse Qwen, Llama, Gemma & DeepSeek on Hugging Face",
+                            icon = Icons.Default.Public,
+                            modifier = Modifier.testTag("open_hub_from_bi_btn"),
+                            onClick = { showSource("hub") },
+                        )
                     }
                 }
             }

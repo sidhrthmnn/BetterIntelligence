@@ -139,12 +139,6 @@ internal fun MemoryPerformanceSettings(viewModel: AiCoreViewModel) {
                         Text("Free memory", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-
-                Text(
-                    "Models shows which downloads fit this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 

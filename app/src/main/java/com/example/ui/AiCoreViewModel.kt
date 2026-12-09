@@ -65,6 +65,8 @@ enum class AppTab(val title: String) {
     PRIVACY("Privacy & data"),
     ADVANCED("Advanced & about"),
     CLOUD_APIS("Cloud API keys"),
+    CLOUD_PROVIDER_SETUP("Cloud provider"),
+    CLOUD_MODEL_PICKER("Select model"),
     MEMORY("Personalisation"),
     MEMORY_PERFORMANCE("Memory & performance"),
     TRANSFER("Import conversations")
@@ -745,6 +747,48 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
             }
         }
     }
+
+    private val _editingCloudProvider = MutableStateFlow(
+        savedState.get<String>("editing_cloud_provider")?.let(CloudProviderId::fromName)
+    )
+    val editingCloudProvider: StateFlow<CloudProviderId?> = _editingCloudProvider.asStateFlow()
+
+    private val _modelsTabSource = MutableStateFlow(
+        savedState.get<String>("models_tab_source") ?: "my_models"
+    )
+    val modelsTabSource: StateFlow<String> = _modelsTabSource.asStateFlow()
+
+    fun setModelsTabSource(source: String) {
+        _modelsTabSource.value = source
+        savedState["models_tab_source"] = source
+    }
+
+    fun openCloudProvider(provider: CloudProviderId) {
+        _editingCloudProvider.value = provider
+        savedState["editing_cloud_provider"] = provider.name
+        selectTab(AppTab.CLOUD_PROVIDER_SETUP)
+    }
+
+    fun openCloudModelPicker(provider: CloudProviderId) {
+        _editingCloudProvider.value = provider
+        savedState["editing_cloud_provider"] = provider.name
+        selectTab(AppTab.CLOUD_MODEL_PICKER)
+    }
+
+    fun selectProviderModel(provider: CloudProviderId, modelId: String): Boolean =
+        runCatching {
+            repository.cloudStore.setSelectedModel(provider, modelId)
+            val clean = modelId.trim()
+            val msg = "Model set to $clean."
+            repository.cloudStore.setProviderStatus(provider, msg)
+            _userMessage.value = msg
+            true
+        }.getOrElse { err ->
+            val msg = err.message ?: "Enter a valid model ID."
+            repository.cloudStore.setProviderStatus(provider, msg)
+            _userMessage.value = msg
+            false
+        }
 
     fun saveCloudConfig(
         provider: CloudProviderId,

@@ -77,90 +77,88 @@ fun HuggingFaceDiscoveryCard(
 
         if (expanded) {
             ScreenCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = {
-                                Text(
-                                    "Search models or paste owner/repo",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchQueryChange(""); runSearch("") }) {
-                                        Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
-                                    }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = {
+                            Text(
+                                "Search models or owner/repo",
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(20.dp)) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchQueryChange(""); runSearch("") }) {
+                                    Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
                                 }
-                            },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { runSearch(searchQuery) }),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).testTag("hf_search_input")
+                            }
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { runSearch(searchQuery) }),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).testTag("hf_search_input")
+                    )
+                    FilledTonalButton(
+                        onClick = { runSearch(searchQuery) },
+                        enabled = !isSearching,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.testTag("hf_search_submit_btn")
+                    ) {
+                        Text("Go")
+                    }
+                }
+
+                // Quick search chips
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("Qwen3", "Gemma 3", "Llama 3.2", "Phi-4", "Mistral", "DeepSeek").forEach { tag ->
+                        AssistChip(
+                            onClick = { onSearchQueryChange(tag); runSearch(tag) },
+                            label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
+                            shape = RoundedCornerShape(999.dp)
                         )
-                        FilledTonalButton(
-                            onClick = { runSearch(searchQuery) },
-                            enabled = !isSearching,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                            modifier = Modifier.testTag("hf_search_submit_btn")
-                        ) {
-                            Text("Go")
-                        }
                     }
+                }
 
-                    // Quick search chips
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("Qwen3", "Gemma 3", "Llama 3.2", "Phi-4", "Mistral", "DeepSeek").forEach { tag ->
-                            AssistChip(
-                                onClick = { onSearchQueryChange(tag); runSearch(tag) },
-                                label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
-                                shape = RoundedCornerShape(999.dp)
-                            )
-                        }
+                // Format filter + Sort row
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("ALL" to "All formats", "GGUF" to "GGUF", "LITERT" to "LiteRT-LM").forEach { (key, label) ->
+                        FilterChip(
+                            selected = formatFilter == key,
+                            onClick = { onFormatFilterChange(key) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("hf_format_$key")
+                        )
                     }
-
-                    // Format filter + Sort row
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        listOf("ALL" to "All formats", "GGUF" to "GGUF", "LITERT" to "LiteRT-LM").forEach { (key, label) ->
-                            FilterChip(
-                                selected = formatFilter == key,
-                                onClick = { onFormatFilterChange(key) },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier.testTag("hf_format_$key")
-                            )
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        listOf("downloads" to "Popular", "likes" to "Likes", "recent" to "Recent").forEach { (key, label) ->
-                            FilterChip(
-                                selected = sortBy == key,
-                                onClick = { onSortByChange(key) },
-                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                                leadingIcon = if (sortBy == key) {
-                                    { Icon(Icons.Default.Check, null, Modifier.size(14.dp)) }
-                                } else null,
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier.testTag("hf_sort_$key")
-                            )
-                        }
+                    Spacer(Modifier.width(4.dp))
+                    listOf("downloads" to "Popular", "likes" to "Likes", "recent" to "Recent").forEach { (key, label) ->
+                        FilterChip(
+                            selected = sortBy == key,
+                            onClick = { onSortByChange(key) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = if (sortBy == key) {
+                                { Icon(Icons.Default.Check, null, Modifier.size(14.dp)) }
+                            } else null,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("hf_sort_$key")
+                        )
                     }
                 }
             }
@@ -204,8 +202,8 @@ fun HuggingFaceDiscoveryCard(
                             onClick = { onSelectRepo(repo.repoId) }
                         ) {
                             Column(
-                                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth(),
