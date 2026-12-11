@@ -85,8 +85,7 @@ internal fun AnswerCard(
             modifier = Modifier.fillMaxWidth().testTag("chat_answer_card"),
             shape = RoundedCornerShape(20.dp),
             color = colors.answer,
-            border = BorderStroke(1.dp, colors.outline),
-            tonalElevation = 1.dp,
+            border = BorderStroke(0.75.dp, colors.outline.copy(alpha = 0.7f)),
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Row(
@@ -125,7 +124,7 @@ internal fun AnswerCard(
                     }
                 }
 
-                HorizontalDivider(color = colors.divider.copy(alpha = 0.65f))
+                HorizontalDivider(thickness = 0.5.dp, color = colors.divider.copy(alpha = 0.6f))
 
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -183,7 +182,7 @@ internal fun AnswerCard(
                 }
 
                 if (live == null) {
-                    HorizontalDivider(color = colors.divider.copy(alpha = 0.65f))
+                    HorizontalDivider(thickness = 0.5.dp, color = colors.divider.copy(alpha = 0.6f))
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,

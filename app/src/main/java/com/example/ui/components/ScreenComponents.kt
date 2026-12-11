@@ -68,9 +68,9 @@ internal fun statusAccentColor(tone: StatusTone): Color = when (tone) {
 fun ScreenCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     OutlinedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
@@ -79,9 +79,9 @@ fun ScreenCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text.uppercase(),
-        modifier = modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.labelSmall,
+        text = text,
+        modifier = modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp),
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -90,9 +90,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
     ) {
         Column(content = content)
     }
@@ -112,7 +112,7 @@ internal fun SettingsNavigationRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -184,7 +184,8 @@ internal fun SettingsSwitchRow(
 @Composable
 internal fun SettingsRowDivider(insetIcon: Boolean = true) {
     HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         modifier = if (insetIcon) Modifier.padding(start = 62.dp) else Modifier,
     )
 }
@@ -277,9 +278,9 @@ internal fun <T> SegmentedTabs(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(999.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(4.dp),
@@ -289,12 +290,12 @@ internal fun <T> SegmentedTabs(
                 val active = item == selected
                 val badgeText = badge?.invoke(item)
                 Surface(
-                    shape = RoundedCornerShape(11.dp),
+                    shape = RoundedCornerShape(999.dp),
                     color = if (active) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                    border = if (active) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)) else null,
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .then(itemModifier(item))
                         .selectable(selected = active, role = Role.Tab) { onSelect(item) },
                 ) {

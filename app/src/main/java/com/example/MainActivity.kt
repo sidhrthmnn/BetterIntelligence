@@ -13,20 +13,31 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -69,6 +80,57 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun TwoLineMenuIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(18.dp)) {
+        val stroke = 2.dp.toPx()
+        val left = size.width * 0.12f
+        val topY = size.height * 0.36f
+        val bottomY = size.height * 0.66f
+        drawLine(
+            color = tint,
+            start = Offset(left, topY),
+            end = Offset(size.width * 0.90f, topY),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = tint,
+            start = Offset(left, bottomY),
+            end = Offset(size.width * 0.56f, bottomY),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun CircularTopBarAction(
+    containerColor: Color,
+    borderColor: Color,
+    description: String,
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 42,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        border = BorderStroke(0.75.dp, borderColor),
+        modifier = modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
+            .clickable(onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center) { content() }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
@@ -102,7 +164,8 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
         if (drawer.isOpen) scope.launch { drawer.close() } else viewModel.navigateBack()
     }
     ModalNavigationDrawer(
-        drawerState = drawer, gesturesEnabled = drawer.isOpen,
+        drawerState = drawer,
+        gesturesEnabled = destination == AppTab.CHAT || drawer.isOpen,
         drawerContent = { ConversationDrawer(chat, destination, ::navigate) }
     ) {
         Scaffold(
@@ -111,31 +174,36 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
             topBar = {
                 if (destination == AppTab.CHAT) {
                     val colors = chatColors()
-                    CenterAlignedTopAppBar(
-                        title = {
-                            Text(
-                                text = "Better Intelligence",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("nav_open")) {
-                                Icon(Icons.Default.Menu, "Open navigation", tint = colors.text)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("chat_top_bar"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularTopBarAction(
+                            containerColor = colors.control,
+                            borderColor = colors.outline,
+                            description = "Open navigation",
+                            modifier = Modifier.testTag("nav_open"),
+                            onClick = { scope.launch { drawer.open() } },
+                        ) {
+                            TwoLineMenuIcon(tint = colors.text)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (hasMessages) {
+                            CircularTopBarAction(
+                                containerColor = colors.control,
+                                borderColor = colors.outline,
+                                description = "New chat",
+                                modifier = Modifier.testTag("chat_top_new"),
+                                onClick = { chat.open() },
+                            ) {
+                                Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(19.dp), tint = colors.text)
                             }
-                        },
-                        actions = {
-                            if (hasMessages) {
-                                IconButton(onClick = { chat.open() }) {
-                                    Icon(Icons.Default.EditNote, "New chat", tint = colors.text)
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("chat_top_bar"),
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
-                    )
+                        }
+                    }
                 } else {
                     Column {
                         TopAppBar(
@@ -148,13 +216,29 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                                 Text(titleText, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
                             navigationIcon = {
-                                if (destination in roots) {
-                                    IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.testTag("nav_open")) {
-                                        Icon(Icons.Default.Menu, "Open navigation")
-                                    }
-                                } else {
-                                    IconButton(onClick = viewModel::navigateBack, modifier = Modifier.testTag("navigate_back")) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                                Box(Modifier.padding(start = 8.dp)) {
+                                    if (destination in roots) {
+                                        CircularTopBarAction(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                            description = "Open navigation",
+                                            sizeDp = 38,
+                                            modifier = Modifier.testTag("nav_open"),
+                                            onClick = { scope.launch { drawer.open() } },
+                                        ) {
+                                            TwoLineMenuIcon(tint = MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    } else {
+                                        CircularTopBarAction(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                            description = "Back",
+                                            sizeDp = 38,
+                                            modifier = Modifier.testTag("navigate_back"),
+                                            onClick = viewModel::navigateBack,
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(19.dp))
+                                        }
                                     }
                                 }
                             },
@@ -201,7 +285,7 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                     }
                 }
             },

@@ -44,6 +44,7 @@ internal fun ModelSwitcherSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("model_switcher_sheet")
     ) {
         Column(
@@ -54,7 +55,7 @@ internal fun ModelSwitcherSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Switch AI model", style = MaterialTheme.typography.titleLarge)
+                Text("Switch model", style = MaterialTheme.typography.titleLarge)
                 Text(
                     "Choose the model used for Better Intelligence chat.",
                     style = MaterialTheme.typography.bodySmall,
