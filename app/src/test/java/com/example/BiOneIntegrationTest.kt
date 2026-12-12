@@ -67,7 +67,12 @@ class BiOneIntegrationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repository = AiCoreRepository(context, db, EngineManager(context), SettingsPreferencesRepository(context))
-        kotlinx.coroutines.withTimeout(10_000) { while (repository.isModelLoading) kotlinx.coroutines.delay(10) }
+        // The hardware scan also uses the Robolectric context. Wait for it before
+        // teardown so its receiver registration cannot leak into the next test.
+        kotlinx.coroutines.withTimeout(10_000) {
+            repository.awaitModelInitialization()
+            repository.hardwareProfile.first { it != null }
+        }
 
         val caps = LocalAiAccess(context, repository).capabilities()
         assertTrue(caps.getBoolean("supports_polish"))

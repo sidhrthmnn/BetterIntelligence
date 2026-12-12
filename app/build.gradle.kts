@@ -97,8 +97,8 @@ android {
       "-DBI_ENABLE_OPENCL=${if (openclEnabled.get()) "ON" else "OFF"}"
     ) } }
     targetSdk = 36
-    versionCode = 56
-    versionName = "3.1.13"
+    versionCode = 59
+    versionName = "3.1.16"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     manifestPlaceholders["localAiExported"] = "true"
@@ -139,7 +139,7 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
