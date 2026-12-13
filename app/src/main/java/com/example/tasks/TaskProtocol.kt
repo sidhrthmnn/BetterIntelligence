@@ -182,6 +182,7 @@ internal class TaskSettings(context: Context) {
 
 /** Treat exact weights and validated runtime support as the source of capability, not Hub tags. */
 internal object TaskModels {
+    const val BI_ONE_1_1_E2B = "52b41262af48f7104fcb506e7a0273549b9c716741db737bbcdd511f7beffe6c"
     const val GEMMA_E2B = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"
     const val GEMMA_E4B = "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0"
     const val LFM_VISION = "18cb1f93cf35cc8a7c3ea47a9854bacecccf2e80cca574e49e6da1bbd940fcec"
@@ -198,7 +199,7 @@ internal object TaskModels {
         if (!language) return emptySet()
         if (!model.filename.endsWith(".litertlm", true)) return text
         return text + when (model.sha256Checksum) {
-            GEMMA_E2B, GEMMA_E4B -> mediaTypes
+            BI_ONE_1_1_E2B, GEMMA_E2B, GEMMA_E4B -> mediaTypes
             LFM_VISION -> setOf(TaskType.IMAGE_UNDERSTANDING)
             else -> emptySet()
         }
@@ -207,6 +208,7 @@ internal object TaskModels {
     fun estimateMb(model: ModelEntity, type: TaskType): Long =
         when {
             type in mediaTypes -> when (model.sha256Checksum) {
+                BI_ONE_1_1_E2B -> if (type == TaskType.IMAGE_UNDERSTANDING) 2670 else 2400
                 GEMMA_E2B -> if (type == TaskType.IMAGE_UNDERSTANDING) 3000 else 2100
                 GEMMA_E4B -> if (type == TaskType.IMAGE_UNDERSTANDING) 4350 else 3750
                 LFM_VISION -> 1100

@@ -99,13 +99,15 @@ object ModelLibrary {
     }
 
     fun liteRtFloat32Gpu(sha256: String): Boolean = sha256 in setOf(
+        "52b41262af48f7104fcb506e7a0273549b9c716741db737bbcdd511f7beffe6c",
         "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
         "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0")
 
     fun liteRtMinimumContext(sha256: String): Int = when (sha256) {
-        // Measured on both standard Gemma 4 exports: CPU tensor allocation fails at
+        // Measured on standard and BI Gemma 4 exports: CPU tensor allocation fails at
         // 512, while 1024 and 2048 decode successfully. Keep CPU fallback valid
         // even when the GPU graph could accept the smaller request.
+        "52b41262af48f7104fcb506e7a0273549b9c716741db737bbcdd511f7beffe6c",
         "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
         "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0" -> 1024
         else -> 512

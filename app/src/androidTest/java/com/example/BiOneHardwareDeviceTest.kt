@@ -15,7 +15,9 @@ import com.example.engine.ModelLibrary
 import com.example.engine.NativeGguf
 import com.example.engine.ProcessingMode
 import com.example.engine.QualcommNpuSupport
+import com.example.tasks.TaskMedia
 import com.google.ai.edge.litertlm.BackendType
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Modality
 import com.google.ai.edge.litertlm.ModelInfo
 import kotlinx.coroutines.runBlocking
@@ -349,5 +351,150 @@ class BiOneHardwareDeviceTest {
             extractNumberAnswer(it.optString("output")) == "102"
         } == true
         assertTrue("LiteRT-LM BI-One-1.0-int4.litertlm must answer 102 on GPU or CPU", litertGpuOk || litertCpuOk)
+    }
+
+    @Test
+    fun verifyBiOne11EcosystemAndRam() = runBlocking {
+        if (InstrumentationRegistry.getArguments().getString("verifyBiOne11") != "true") {
+            return@runBlocking
+        }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        check(context.packageName.endsWith(".validation"))
+
+        fun memSnapshot(label: String): JSONObject {
+            val info = Debug.MemoryInfo()
+            Debug.getMemoryInfo(info)
+            val am = context.getSystemService(android.app.ActivityManager::class.java)
+            val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            return JSONObject().apply {
+                put("phase", label)
+                put("totalPssMb", info.totalPss / 1024.0)
+                put("privateDirtyMb", info.totalPrivateDirty / 1024.0)
+                put("nativeHeapMb", Debug.getNativeHeapAllocatedSize() / 1048576.0)
+                put("systemAvailableMb", mi.availMem / 1048576L)
+                put("systemLowMemory", mi.lowMemory)
+            }
+        }
+
+        val modelsDir = File(context.filesDir, "models")
+        val file = File(modelsDir, "BI-One-1.1-E2B-int4.litertlm")
+        assertTrue("Missing staged BI-One-1.1-E2B-int4.litertlm", file.isFile)
+        val entry = ModelLibrary.read(context).single { it.filename == "BI-One-1.1-E2B-int4.litertlm" }
+        val sha = entry.sha256Checksum.orEmpty()
+
+        val report = JSONObject().put("model", entry.filename).put("sha256", sha)
+        val snapshots = JSONArray()
+        snapshots.put(memSnapshot("idle_before_load"))
+
+        val engine = InferenceEngine(context)
+        try {
+            engine.resetBackendDecisions()
+            engine.setProcessingMode(ProcessingMode.CPU)
+            engine.loadLiteRt(file, entry.name, sha, entry.quantization, entry.contextLength, ProcessingMode.CPU).getOrThrow()
+            snapshots.put(memSnapshot("loaded_cpu"))
+
+            val baseParams = GenerationParams(maxTokens = 160, contextSize = 2048, temperature = 0f, enableThinking = false)
+            val prompts = listOf(
+                "typeright_en" to GenerationParams(
+                    systemPrompt = "Proofread the user's text. Correct spelling, grammar, and punctuation. Return only the corrected text without quotes.",
+                    maxTokens = 96, contextSize = 2048, temperature = 0f, enableThinking = false
+                ) to "did you recived my email about the 14:30 meting at https://docs.example.org/q4",
+                "typeright_hi" to GenerationParams(
+                    systemPrompt = "You proofread Hindi text. Never translate or transliterate. Return only the corrected text without quotes or commentary.",
+                    maxTokens = 96, contextSize = 2048, temperature = 0f, enableThinking = false
+                ) to "कृपया कल सुबह 10 बजे तक अपनी रिपोर्ट भेज दे",
+                "typeright_ml" to GenerationParams(
+                    systemPrompt = "You proofread Malayalam text. Never translate or transliterate into English. Return only the corrected text.",
+                    maxTokens = 96, contextSize = 2048, temperature = 0f, enableThinking = false
+                ) to "ഞാൻ നാളെ രാവിലെ 9 മണിക് ഓഫീസിൽ എത്തും",
+                "healthy_coach" to GenerationParams(
+                    systemPrompt = "You are Healthy Coach. Analyse VERIFIED_HEALTH_EVIDENCE_JSON concisely using plain text and '- ' bullets. NEVER use LaTeX.",
+                    maxTokens = 160, contextSize = 2048, temperature = 0f, enableThinking = false
+                ) to """USER_QUESTION: How did I sleep and recover today?
+VERIFIED_HEALTH_EVIDENCE_JSON: {"date":"2026-12-10","steps":9420,"baselineSteps":8000,"sleepFormatted":"7h 18m","restingHeartRateBpm":54.0,"hrvRmssdMs":62.5}""",
+                "healthy_daily" to GenerationParams(
+                    systemPrompt = "Write strictly ONE short sentence (under 24 words) using ONLY numbers in VERIFIED_DAILY_DATA_JSON. No markdown or bullets.",
+                    maxTokens = 64, contextSize = 2048, temperature = 0f, enableThinking = false
+                ) to """VERIFIED_DAILY_DATA_JSON: {"date":"2026-12-10","phase":"afternoon","steps":8150,"sleepFormatted":"7h 30m"}""",
+                "neuron_cited" to GenerationParams(
+                    systemPrompt = "Answer accurately using only supplied evidence and cite source IDs like [1] and [2].",
+                    maxTokens = 96, contextSize = 2048, temperature = 0f, enableThinking = false
+                ) to "Question: Summarise the retail price and measured runtime.\n\n[1] Datasheet: DeviceX retails for $49 USD.\n[2] Lab log: DeviceX ran for 12 hours continuously.",
+            )
+
+            val outputs = JSONArray()
+            for ((meta, userPrompt) in prompts) {
+                val (cid, params) = meta
+                val out = engine.generateSync(userPrompt, params)
+                val t = engine.telemetry.value
+                outputs.put(telemetryJson(t, out, samplePssMb()).put("id", cid))
+                snapshots.put(memSnapshot("after_$cid"))
+                assertTrue("Blank output for $cid", out.isNotBlank())
+            }
+            report.put("cpuPrompts", outputs)
+
+            // Test OpenCL GPU load & decode via real LiteRtSession FP32 guard
+            engine.unloadActiveModel()
+            System.gc()
+            Thread.sleep(300)
+            snapshots.put(memSnapshot("after_cpu_unload"))
+
+            engine.setProcessingMode(ProcessingMode.AUTO)
+            val autoRes = engine.loadLiteRt(file, entry.name, sha, entry.quantization, entry.contextLength, ProcessingMode.AUTO)
+            val gpuObj = JSONObject().put("loadSuccess", autoRes.isSuccess)
+                .put("loadError", autoRes.exceptionOrNull()?.message.orEmpty())
+            if (autoRes.isSuccess) {
+                val outAuto = engine.generateSync("What is 17 * 6? Reply with the number only.", baseParams)
+                gpuObj.put("run", telemetryJson(engine.telemetry.value, outAuto, samplePssMb()))
+                snapshots.put(memSnapshot("after_auto_inference"))
+                engine.unloadActiveModel()
+                System.gc()
+                Thread.sleep(300)
+                snapshots.put(memSnapshot("after_auto_unload"))
+            }
+            report.put("auto", gpuObj)
+
+            // Test Vision modality via LiteRtSession
+            val bmp = android.graphics.Bitmap.createBitmap(256, 256, android.graphics.Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.rgb(220, 20, 20))
+            }
+            val pngStream = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, pngStream)
+            bmp.recycle()
+            LiteRtSession(context, file, identity = sha, mediaModality = Modality.VISION).use { vs ->
+                vs.prepare(ProcessingMode.CPU, 4, 1024)
+                snapshots.put(memSnapshot("vision_loaded"))
+                val vr = vs.generateMedia("What dominant color is shown in this image? Reply in one word.", Content.ImageBytes(pngStream.toByteArray()),
+                    GenerationParams(contextSize = 1024, maxTokens = 32, temperature = 0f, enableThinking = false)) { _, _ -> }
+                report.put("vision", JSONObject().put("text", vr.text).put("tps", vr.tokensPerSecond.toDouble()).put("firstMs", vr.firstTokenMs))
+                snapshots.put(memSnapshot("vision_after_inference"))
+                assertTrue("Expected 'red' in vision output: ${vr.text}", vr.text.lowercase().contains("red"))
+            }
+            System.gc()
+            Thread.sleep(300)
+            snapshots.put(memSnapshot("vision_after_unload"))
+
+            // Test Audio modality via LiteRtSession
+            val pcm = ByteArray(16000 * 2) // 1s silence WAV
+            val wav = TaskMedia.pcmWave(pcm)
+            LiteRtSession(context, file, identity = sha, mediaModality = Modality.AUDIO).use { aus ->
+                aus.prepare(ProcessingMode.CPU, 4, 1024)
+                snapshots.put(memSnapshot("audio_loaded"))
+                val ar = aus.generateMedia("Is there loud speech in this 1-second clip? Reply briefly.", Content.AudioBytes(wav),
+                    GenerationParams(contextSize = 1024, maxTokens = 32, temperature = 0f, enableThinking = false)) { _, _ -> }
+                report.put("audio", JSONObject().put("text", ar.text).put("tps", ar.tokensPerSecond.toDouble()).put("firstMs", ar.firstTokenMs))
+                snapshots.put(memSnapshot("audio_after_inference"))
+                assertTrue("Blank audio output", ar.text.isNotBlank())
+            }
+            System.gc()
+            Thread.sleep(300)
+            snapshots.put(memSnapshot("audio_after_unload"))
+            report.put("memorySnapshots", snapshots)
+        } finally {
+            engine.unloadActiveModel()
+            val outText = report.toString(2)
+            File(context.filesDir, "bi11_e2b_device_verification.json").writeText(outText)
+            android.util.Log.i("BiOneHardwareDeviceTest", "BI11_REPORT_BEGIN\n$outText\nBI11_REPORT_END")
+        }
     }
 }

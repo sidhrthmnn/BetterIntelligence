@@ -48,8 +48,11 @@ class TaskProtocolTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val all = ModelLibrary.read(context)
         val featured = all.filter(ModelLibrary::visibleInLibrary)
-        assertEquals(2, featured.size)
+        assertEquals(3, featured.size)
         assertTrue(featured.all(ModelLibrary::isBiModel))
+        val bi11 = featured.single { it.filename == "BI-One-1.1-E2B-int4.litertlm" }
+        assertTrue(TaskType.IMAGE_UNDERSTANDING in TaskModels.capabilities(bi11))
+        assertTrue(TaskType.AUDIO_TRANSCRIPTION in TaskModels.capabilities(bi11))
 
         val e2b = ModelLibrary.inferenceModel(context, "", TaskModels.GEMMA_E2B)!!
         assertEquals(2100L, TaskModels.estimateMb(e2b, TaskType.AUDIO_TRANSCRIPTION))

@@ -21,9 +21,9 @@ class ModelLibraryTest {
         val asset = context.assets.open("model-library.json").bufferedReader().use { it.readText() }
         assertEquals(java.io.File("../models/library.json").readText().trim(), asset.trim())
         val models = ModelLibrary.read(context)
-        assertEquals(2, models.size)
+        assertEquals(3, models.size)
         assertEquals(
-            setOf("BI-One-1.0-Q4_K_S.gguf", "BI-One-1.0-int4.litertlm"),
+            setOf("BI-One-1.0-Q4_K_S.gguf", "BI-One-1.0-int4.litertlm", "BI-One-1.1-E2B-int4.litertlm"),
             models.map { it.filename }.toSet()
         )
         assertTrue(models.all { ModelLibrary.isBiModel(it) && ModelLibrary.visibleInLibrary(it) })
@@ -33,6 +33,11 @@ class ModelLibraryTest {
             assertTrue(model.versionTag.matches(Regex("[a-f0-9]{40}")))
             assertTrue(model.downloadUrl!!.contains("/resolve/${model.versionTag}/"))
         }
+        val bi11 = models.single { it.filename == "BI-One-1.1-E2B-int4.litertlm" }
+        assertTrue(ModelLibrary.liteRtFloat32Gpu(bi11.sha256Checksum!!))
+        assertEquals(1024, ModelLibrary.liteRtMinimumContext(bi11.sha256Checksum!!))
+        val honorIdleProfile = profile(ram = 2920, storage = 50f).copy(totalRamMb = 11238, safeModelRamLimitMb = 2408, cpuCores = 8)
+        assertTrue(ModelLibrary.fits(bi11, honorIdleProfile, 2048))
     }
 
     @Test fun calibratedThirdPartyProfilesStayAvailableViaInferenceLookupWithoutPollutingBuiltInCatalog() {

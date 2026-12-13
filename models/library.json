@@ -74,5 +74,45 @@
       "BALANCED",
       "DEEP"
     ]
+  },
+  {
+    "name": "BI One 1.1 E2B",
+    "filename": "BI-One-1.1-E2B-int4.litertlm",
+    "architecture": "gemma4",
+    "parameters": "E2B",
+    "ramMb": 2374,
+    "bytes": 3170274944,
+    "textWeightsBytes": 1920000000,
+    "sha256": "52b41262af48f7104fcb506e7a0273549b9c716741db737bbcdd511f7beffe6c",
+    "repo": "sidhrth/BI-1",
+    "revision": "7ae77996cd9b1b85f5579364e38cd6700dbac7df",
+    "url": "https://huggingface.co/sidhrth/BI-1/resolve/7ae77996cd9b1b85f5579364e38cd6700dbac7df/BI-One-1.1-E2B-int4.litertlm",
+    "license": "apache-2.0",
+    "tier": "BALANCED",
+    "description": "BI One 1.1 E2B by Have an Idea (Gemma 4 E2B LiteRT-LM Text+Vision+Audio, 2048 context). Fine-tuned across BI core multimodal chat, TypeRight multilingual AI polish (24 languages & romanized), HealthyApp grounded coaching/DailyInsight, and Neuron cited research. Verified on HONOR VKP-NX9 SM8750 CPU (24.7-25.4 tok/s, 2,119 MB PSS / 682 MB Private Dirty text; 2,395 MB audio; 2,664 MB vision; OpenCL GPU falls back safely to CPU).",
+    "quantization": "Mixed INT4/INT8 (mmap PLE)",
+    "layers": 35,
+    "kvBytesPerToken": 71680,
+    "recommendedMode": "BALANCED",
+    "context": 2048,
+    "dynamicContext": false,
+    "runtimeMaxContext": 2048,
+    "manualOnly": false,
+    "featured": true,
+    "isBiModel": true,
+    "isPrimaryModel": false,
+    "developer": "Have an Idea",
+    "version": "1.1",
+    "releaseStatus": "RELEASE",
+    "capabilities": "Chat, Vision, Audio, Multilingual AI polish (24 languages & romanized), Grounded health coaching, Cited research, Tool calling",
+    "supportedEngines": [
+      "LiteRT-LM (CPU/OpenCL GPU)"
+    ],
+    "benchmarkSummary": "HONOR SM8750 CPU 24.7–25.4 tok/s (2,119 MB PSS / 682 MB Private Dirty text, 2,395 MB PSS audio, 2,664 MB PSS vision); 28/28 LiteRT verify",
+    "reasoningProfiles": [
+      "FAST",
+      "BALANCED",
+      "DEEP"
+    ]
   }
 ]
