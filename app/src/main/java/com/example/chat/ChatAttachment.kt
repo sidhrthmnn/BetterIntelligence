@@ -45,6 +45,8 @@ internal sealed interface ChatAttachment {
     }
     data class Image(override val name: String, val bytes: ByteArray) : ChatAttachment
 
+    data class Clip(override val name: String, val bytes: ByteArray, val video: Boolean) : ChatAttachment
+
     companion object {
         private const val MAX_TEXT = 120_000
         private const val MAX_IMAGE = 8 * 1024 * 1024
@@ -62,6 +64,16 @@ internal sealed interface ChatAttachment {
                     val bytes = bytes(context, uri, MAX_IMAGE + 1)
                     require(bytes.size <= MAX_IMAGE) { "Choose an image smaller than 8 MB." }
                     Image(name, com.example.tasks.TaskMedia.prepareImage(bytes, type))
+                }
+                type in setOf("audio/wav", "audio/x-wav", "audio/wave") -> {
+                    Clip(name, com.example.tasks.TaskMedia.normaliseWave(bytes(context, uri, 400_000)), false)
+                }
+                type == "video/mp4" -> {
+                    val data = bytes(context, uri, 6_000_001)
+                    require(data.size in 12..6_000_000 && String(data, 4, 4, Charsets.US_ASCII) == "ftyp") {
+                        "Choose an MP4 video up to 6 MB."
+                    }
+                    Clip(name, data, true)
                 }
                 type == "application/pdf" && Build.VERSION.SDK_INT >= 35 -> readPdf(context, uri, name)
                 type.startsWith("text/") || type == "application/csv" ||

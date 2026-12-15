@@ -487,6 +487,50 @@ internal class CloudLlmClient(
         }
     }
 
+    // Generation is separate from chat. Only the fixed provider URL ever receives the key.
+    private suspend fun imagine(path: String, key: String, payload: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val builder = Request.Builder().url("${CloudProviderId.XAI.defaultBaseUrl}/$path")
+                .header("Authorization", "Bearer $key")
+            if (payload != null) builder.post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            try {
+                awaitCall(httpClient.newCall(builder.build())).use { response ->
+                    if (!response.isSuccessful) throw CloudApiException("Grok returned HTTP ${response.code}. Check access and billing.")
+                    JSONObject(response.body?.string().orEmpty())
+                }
+            } catch (e: IOException) {
+                throw CloudApiException("Grok did not respond. Check the provider before retrying a paid request.")
+            }
+        }
+
+    suspend fun creationModels(key: String): Set<String> {
+        val data = imagine("models", key).getJSONArray("data")
+        return (0 until data.length()).map { data.getJSONObject(it).getString("id") }
+            .filter { it.startsWith("grok-imagine-") }.toSet()
+    }
+
+    suspend fun createMedia(model: String, prompt: String, video: Boolean, key: () -> String): String {
+        val payload = JSONObject().put("model", model).put("prompt", prompt)
+        val link = if (!video) {
+            imagine("images/generations", key(), payload).getJSONArray("data").getJSONObject(0).getString("url")
+        } else {
+            val id = imagine("videos/generations", key(), payload.put("duration", 5)).getString("request_id")
+            require(id.matches(Regex("[A-Za-z0-9_-]{1,150}")))
+            var result: String? = null
+            for (attempt in 1..72) {
+                kotlinx.coroutines.delay(5000)
+                val status = imagine("videos/$id", key())
+                when (status.optString("status")) {
+                    "done" -> { result = status.getJSONObject("video").getString("url"); break }
+                    "failed", "expired" -> throw CloudApiException("Grok could not finish the video.")
+                }
+            }
+            result ?: throw CloudApiException("Video still pending. Check your Grok account before retrying.")
+        }
+        if (!GroundingPolicy.publicHttpsUrl(link)) throw CloudApiException("No valid media link was returned.")
+        return link
+    }
+
     private suspend fun awaitCall(call: Call): Response =
         kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { runCatching { call.cancel() } }
@@ -764,7 +808,7 @@ internal class CloudLlmClient(
                     "embedding", "aqa", "imagen", "veo", "tts",
                     "live-translate", "robotics", "decision", "gemini-1.0", "gemini-1.5"
                 ).any { it in lower }
-                CloudProviderId.XAI,
+                CloudProviderId.XAI -> "imagine" in lower || "image" in lower || "video" in lower || "embed" in lower
                 CloudProviderId.GROQ,
                 CloudProviderId.MISTRAL,
                 CloudProviderId.DEEPSEEK -> listOf(

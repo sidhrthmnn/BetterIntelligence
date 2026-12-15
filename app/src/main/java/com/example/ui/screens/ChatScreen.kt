@@ -101,6 +101,30 @@ internal fun ChatScreen(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val colors = chatColors()
+    val approval by chat.handoff.collectAsState()
+    approval?.let { request ->
+        AlertDialog(
+            onDismissRequest = { chat.confirmHandoff(request, false) },
+            title = { Text(if (request.role.creation) request.role.title else "Allow cloud access?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(request.model.label, style = MaterialTheme.typography.titleMedium)
+                    Text(request.model.endpoint, style = MaterialTheme.typography.bodySmall)
+                    Text(request.description)
+                }
+            },
+            confirmButton = { TextButton(onClick = { chat.confirmHandoff(request, true) }) {
+                Text(if (request.role.creation) "Generate" else "Allow this turn")
+            } },
+            dismissButton = { TextButton(onClick = { chat.confirmHandoff(request, false) }) { Text("Cancel") } }
+        )
+    }
+    val models by chat.allModels.collectAsState()
+    val roles = remember(models, cloudSettings) {
+        if (!cloudSettings.plannerActive) emptySet() else com.example.chat.Role.entries.filter {
+            com.example.chat.PlannerCatalog.assigned(it, models, cloudSettings) != null
+        }.map { it.name }.toSet()
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(chat::attachment) }
     val documents = listOf("text/*", "application/csv") + if (Build.VERSION.SDK_INT >= 35) listOf("application/pdf") else emptyList()
     val speak = rememberOfflineSpeech(chat::notice)
@@ -249,9 +273,14 @@ internal fun ChatScreen(
                     modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            val modelName = activeCloud?.second
+            val modelName = if (cloudSettings.plannerActive) "Planner" else activeCloud?.second
                 ?: activeLocal?.name?.substringBefore(" · ")?.trim().orEmpty().ifBlank { "Select model" }
             val modelDetail = when {
+                cloudSettings.plannerActive -> when {
+                    "PLANNER" !in roles -> "Needs setup"
+                    cloudSettings.plannerAssignments.values.any { !it.startsWith("local:") } -> "Cloud enabled"
+                    else -> "Local"
+                }
                 activeCloud != null && cloudWebSearch && activeCloud.first.provider.supportsNativeWebSearch ->
                     "${activeCloud.first.provider.shortName} · Web"
                 activeCloud != null -> activeCloud.first.provider.shortName
@@ -263,6 +292,7 @@ internal fun ChatScreen(
                 busy = live != null,
                 vision = vision,
                 isCloud = activeCloud != null,
+                plannerActive = cloudSettings.plannerActive,
                 cloudSupportsWebSearch = activeCloud?.first?.provider?.supportsNativeWebSearch == true,
                 cloudWebSearch = cloudWebSearch,
                 cloudProvider = activeCloud?.first?.provider,
@@ -273,6 +303,10 @@ internal fun ChatScreen(
                 isModelBusy = isModelBusy,
                 chat = chat,
                 onOpenSwitcher = onOpenSwitcher,
+                attachAudio = if ("TRANSCRIBE" in roles || "LISTEN" in roles) ({
+                    picker.launch(arrayOf("audio/wav", "audio/x-wav", "audio/wave"))
+                }) else null,
+                attachVideo = if ("VIDEO" in roles) ({ picker.launch(arrayOf("video/mp4")) }) else null,
                 attachDocument = { picker.launch(documents.toTypedArray()) },
                 attachImage = { picker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) },
             ) {
@@ -360,6 +394,7 @@ private fun ChatInput(
     busy: Boolean,
     vision: Boolean,
     isCloud: Boolean,
+    plannerActive: Boolean,
     cloudSupportsWebSearch: Boolean,
     cloudWebSearch: Boolean,
     cloudProvider: CloudProviderId?,
@@ -372,6 +407,8 @@ private fun ChatInput(
     onOpenSwitcher: () -> Unit,
     attachDocument: () -> Unit,
     attachImage: () -> Unit,
+    attachAudio: (() -> Unit)? = null,
+    attachVideo: (() -> Unit)? = null,
     send: () -> Unit,
 ) {
     var preview by remember { mutableStateOf(false) }
@@ -390,6 +427,7 @@ private fun ChatInput(
         onPreviewAttachment = { preview = true },
         vision = vision,
         isCloud = isCloud,
+        plannerActive = plannerActive,
         cloudSupportsWebSearch = cloudSupportsWebSearch,
         cloudWebSearch = cloudWebSearch,
         cloudProvider = cloudProvider,
@@ -405,6 +443,8 @@ private fun ChatInput(
         onOpenSwitcher = onOpenSwitcher,
         attachDocument = attachDocument,
         attachImage = attachImage,
+        attachAudio = attachAudio,
+        attachVideo = attachVideo,
         onStop = chat::stop,
         onSend = send,
     )
@@ -415,6 +455,7 @@ private fun ChatInput(
             title = { Text(attachment.name) },
             text = {
                 when (attachment) {
+                    is ChatAttachment.Clip -> Text(if (attachment.video) "MP4 video" else "WAV audio")
                     is ChatAttachment.Document -> Text(
                         attachment.text.take(1500),
                         Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
@@ -458,16 +499,19 @@ internal fun ChatComposerBar(
     onOpenSwitcher: () -> Unit,
     attachDocument: () -> Unit,
     attachImage: () -> Unit,
+    attachAudio: (() -> Unit)? = null,
+    attachVideo: (() -> Unit)? = null,
     onStop: () -> Unit,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
+    plannerActive: Boolean = false,
 ) {
     val colors = chatColors()
     var isFocused by remember { mutableStateOf(false) }
     var attachMenu by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
-    val expanded = isFocused || draft.isNotBlank() || attachment != null || isEditing || busy
+    val expanded = plannerActive || isFocused || draft.isNotBlank() || attachment != null || isEditing || busy
     val enabled = busy || !readingAttachment && (draft.isNotBlank() || attachment != null)
     val cornerRadius by animateDpAsState(if (expanded) 26.dp else 28.dp, label = "composer_radius")
 
@@ -482,6 +526,12 @@ internal fun ChatComposerBar(
                 Icon(Icons.Default.Add, "Attach document or photo", Modifier.size(22.dp), tint = colors.text)
             }
             DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                attachAudio?.let { open ->
+                    DropdownMenuItem(text = { Text("Attach WAV · up to 12 seconds") }, onClick = { attachMenu = false; open() })
+                }
+                attachVideo?.let { open ->
+                    DropdownMenuItem(text = { Text("Attach MP4 · up to 6 MB") }, onClick = { attachMenu = false; open() })
+                }
                 if (vision) {
                     DropdownMenuItem(
                         text = { Text("Attach image") },
@@ -643,7 +693,9 @@ internal fun ChatComposerBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (cloudProvider != null) {
+                        if (plannerActive) {
+                            Icon(Icons.Default.AccountTree, null, Modifier.size(16.dp), tint = colors.accent)
+                        } else if (cloudProvider != null) {
                             CloudProviderLogoTile(cloudProvider, size = 16.dp)
                         } else {
                             Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))

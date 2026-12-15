@@ -65,8 +65,6 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     val source by viewModel.modelsTabSource.collectAsState()
     var installedQuery by rememberSaveable { mutableStateOf("") }
     var detailsId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var showAssignments by rememberSaveable { mutableStateOf(false) }
-    var assignmentModelId by rememberSaveable { mutableStateOf<Long?>(null) }
     var partialDelete by remember { mutableStateOf<ModelEntity?>(null) }
     var deleting by remember { mutableStateOf<ModelEntity?>(null) }
     var recentTransfers by rememberSaveable { mutableStateOf(listOf<Long>()) }
@@ -119,9 +117,8 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
     val loadedId = if (activeCloud == null && telemetry.isModelLoaded) active?.id else null
     val modelBusy = loading != null || deletingId != null || telemetry.isRunning
 
-    fun openAssignments(model: ModelEntity? = null) {
-        assignmentModelId = model?.id
-        showAssignments = true
+    fun openAssignments() {
+        viewModel.selectTab(com.example.ui.AppTab.ASSIGNED)
     }
 
     fun download(model: ModelEntity) {
@@ -228,7 +225,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                                 loadProfile, generationParams.contextSize, ModelPresentation.ALL,
                                 hardware?.let { ModelLibrary.canDownload(model, it) } ?: true,
                                 primaryId == model.id, fallbackId == model.id, ModelPresentation.assignments(model, settings),
-                                downloadErrors[model.id], details = { detailsId = model.id }, assign = { openAssignments(model) },
+                                downloadErrors[model.id], details = { detailsId = model.id }, assign = { openAssignments() },
                                 use = { viewModel.switchModel(model) }, download = { download(model) },
                                 pause = { viewModel.cancelDownload(model.id) }, deletePartial = { partialDelete = model }
                             )
@@ -251,7 +248,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                                     ) {
                                         Icon(Icons.Default.Tune, null, Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("AI assignments")
+                                        Text("Assigned models")
                                     }
                                 }
                             }
@@ -362,7 +359,7 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                     assignments = ModelPresentation.assignments(model, settings),
                     error = downloadErrors[model.id],
                     details = { detailsId = model.id },
-                    assign = { openAssignments(model) },
+                    assign = { openAssignments() },
                     use = { viewModel.switchModel(model) },
                     download = {
                         if (ModelPresentation.transferring(model)) showSource("my_models") else download(model)
@@ -387,12 +384,6 @@ fun ModelsScreen(viewModel: AiCoreViewModel) {
                     }
                 }
             }
-        }
-    }
-
-    if (showAssignments) {
-        MyAiSetup(viewModel, models, installed.firstOrNull { it.id == assignmentModelId }) {
-            showAssignments = false
         }
     }
 

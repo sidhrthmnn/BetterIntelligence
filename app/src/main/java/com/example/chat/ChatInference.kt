@@ -30,29 +30,38 @@ internal class ChatInference(
 ) {
     suspend fun image(
         question: String,
-        attachment: ChatAttachment.Image,
+        attachment: ChatAttachment,
         phase: (String) -> Unit,
-        delta: (String) -> Unit
+        delta: (String) -> Unit,
+        exactId: Long? = null,
+        type: TaskType = TaskType.IMAGE_UNDERSTANDING
     ): ChatOutput {
         phase("Waiting for the model…")
         return repository.clientRequests.task(packageName) {
-            val type = TaskType.IMAGE_UNDERSTANDING
-            val settings = repository.taskSettings[type]
-            if (!settings.enabled) {
-                throw TaskFailure("DISABLED", "Enable image analysis in Models and intelligence.")
+            val settings = repository.taskSettings[type].let {
+                if (exactId == null) it else it.copy(primaryId = exactId, auto = false)
             }
-            val request = TaskRequest(type, question.take(1600), "", emptyList(), null, null, "image/png", null)
+            if (!settings.enabled) {
+                throw TaskFailure("DISABLED", "Enable ${type.label} in On-device defaults.")
+            }
+            val audio = attachment is ChatAttachment.Clip && !attachment.video
+            val bytes = when {
+                audio -> attachment.bytes
+                attachment is ChatAttachment.Image -> attachment.bytes
+                else -> throw TaskFailure("UNSUPPORTED", "Choose a supported image or WAV clip.")
+            }
+            val request = TaskRequest(type, question.take(1600), "", emptyList(), exactId, null, if (audio) "audio/wav" else "image/png", null)
             val result = repository.runMediaTask(
                 packageName,
                 request,
                 settings,
-                attachment.bytes,
+                bytes,
                 { model -> phase("Loading ${model.name.substringBefore(" · ")}…") },
                 { state ->
                     repository.clientRequests.phase(state)
-                    if (state == "PROCESSING") phase("Analysing your image…")
+                    if (state == "PROCESSING") phase("${type.label}…")
                 },
-                delta
+                delta, exactId
             )
             ChatOutput(result.text, result.modelName, status = "LOCAL")
         }
@@ -64,26 +73,32 @@ internal class ChatInference(
         summary: String,
         document: ChatAttachment.Document?,
         phase: (String) -> Unit,
-        delta: (String) -> Unit
+        delta: (String) -> Unit,
+        exactId: Long? = null,
+        type: TaskType = TaskType.TEXT_GENERATION,
+        instruction: String? = null,
+        planning: Boolean = false
     ): ChatOutput {
         phase("Waiting for the model…")
         return repository.clientRequests.task(packageName) {
-            val settings = repository.taskSettings[TaskType.TEXT_GENERATION]
+            val settings = repository.taskSettings[type].let {
+                if (exactId == null) it else it.copy(primaryId = exactId, auto = false)
+            }
             if (!settings.enabled) {
-                throw TaskFailure("DISABLED", "Enable text generation in Models and intelligence.")
+                throw TaskFailure("DISABLED", "Enable ${type.label} in On-device defaults.")
             }
             val defaults = repository.preferencesRepository.generationPreferences.first()
             val (model, context) = repository.selectTaskTextModel(
                 packageName,
-                TaskType.TEXT_GENERATION,
-                null,
+                type,
+                exactId,
                 settings,
-                defaults.contextSize.coerceIn(512, 4096)
+                defaults.contextSize.coerceIn(512, 4096), exactId
             ) { phase("Loading ${it.name.substringBefore(" · ")}…") }
             val counter: (String) -> Int = repository.engine::contextTokenCount
-            val system = ChatAnswerPolicy.system(question, cloud = false, webSearch = false, contextSize = context)
+            val system = instruction ?: ChatAnswerPolicy.system(question, cloud = false, webSearch = false, contextSize = context)
             val historySummary = if (context < 1024) "" else ConversationContext.summaryWithinBudget(summary, context, question)
-            val memory = if (document != null || context < 1024 || !repository.preferencesRepository.memoryEnabled.first()) ""
+            val memory = if (planning || document != null || context < 1024 || !repository.preferencesRepository.memoryEnabled.first()) ""
                 else repository.buildMemoryContextPrompt(question, minOf(650, context / 2))
             val extensions = listOf(historySummary, memory).filter(String::isNotBlank).joinToString("\n\n")
             val augmentedSystem = if (counter(system) + counter(extensions) + counter(question) < context / 2 && extensions.isNotBlank()) {
@@ -92,7 +107,7 @@ internal class ChatInference(
                 system
             }
             val baseMaxTokens = defaults.maxTokens.coerceAtLeast(384)
-            val output = ChatResponseBudget.initial(baseMaxTokens, context)
+            val output = if (planning) 32 else ChatResponseBudget.initial(baseMaxTokens, context)
             val inputBudget = (context - 112 - output - counter(augmentedSystem)).coerceAtLeast(0)
             val input = document?.prompt(question, inputBudget, counter) ?: question
             if (counter(input) > inputBudget) {
@@ -100,7 +115,7 @@ internal class ChatInference(
             }
             val contextTurns = ConversationContext.history(history, input, augmentedSystem, context, output, counter)
             repository.clientRequests.phase("PROCESSING")
-            phase("Writing on-device…")
+            phase(if (planning) "Planning on-device…" else "Writing on-device…")
             val settingsBackend = settings.backend.takeUnless { it == ProcessingMode.AUTO }
             val text = repository.engine.generateTaskText(
                 input,
@@ -109,8 +124,8 @@ internal class ChatInference(
                     maxTokens = output,
                     systemPrompt = augmentedSystem,
                     history = contextTurns,
-                    autoContinue = true,
-                    temperature = defaults.temperature,
+                    autoContinue = !planning,
+                    temperature = if (planning) 0f else defaults.temperature,
                     processingOverride = settingsBackend,
                     reasoningProfile = ReasoningProfile.BALANCED
                 ),

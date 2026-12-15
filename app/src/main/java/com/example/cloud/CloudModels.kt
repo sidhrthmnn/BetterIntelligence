@@ -218,7 +218,10 @@ data class CloudSettingsState(
     val providers: Map<CloudProviderId, CloudProviderState> =
         CloudProviderId.entries.associateWith { CloudProviderState(it) },
     val cloudWebSearchDefault: Boolean = false,
-    val clientAssignments: Map<String, ClientCloudAssignment> = emptyMap()
+    val clientAssignments: Map<String, ClientCloudAssignment> = emptyMap(),
+    val plannerActive: Boolean = false,
+    val plannerAssignments: Map<String, String> = emptyMap(),
+    val creationModels: Set<String> = emptySet()
 ) {
     fun providerState(provider: CloudProviderId): CloudProviderState =
         providers[provider] ?: CloudProviderState(provider)

@@ -61,6 +61,9 @@ enum class AppTab(val title: String) {
     MODELS("Models"),
     CONNECT("Connected apps"),
     SETTINGS("Settings"),
+    ASSIGNED("Assigned models"),
+    ROLE_PICKER("Choose model"),
+    LOCAL_DEFAULTS("On-device defaults"),
     APPEARANCE("Appearance"),
     PRIVACY("Privacy & data"),
     ADVANCED("Advanced & about"),
@@ -443,6 +446,30 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         val ram = profile?.availableRamMb ?: 0L
         val thermal = profile?.thermalStatus ?: "Nominal"
         _userMessage.value = "Hardware diagnostics updated: ${ram}MB RAM free • $thermal"
+    }
+
+    internal val assignmentRole get() = com.example.chat.Role.valueOf(savedState["assignmentRole"] ?: "PLANNER")
+    internal fun editAssignment(role: com.example.chat.Role) {
+        savedState["assignmentRole"] = role.name
+        selectTab(AppTab.ROLE_PICKER)
+    }
+
+    internal fun assign(role: com.example.chat.Role, id: String?) {
+        repository.cloudStore.assignRole(role.name, id)
+        navigateBack()
+    }
+
+    internal suspend fun refreshCreationModels(): String {
+        val provider = com.example.cloud.CloudProviderId.XAI
+        val store = repository.cloudStore
+        val key = store.getApiKey(provider) ?: return "Connect Grok first."
+        return try {
+            val ids = repository.cloudClient.creationModels(key)
+            store.saveCreationModels(ids, key)
+            if (ids.isEmpty()) "No Imagine models found for this account." else "Model list updated."
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) { "Couldn’t check Grok models. Check your key and connection." }
     }
 
     fun selectTab(tab: AppTab) {

@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +31,9 @@ import com.example.ui.screens.ModelPresentation
 @Composable
 internal fun ModelSwitcherSheet(
     cloudSettings: CloudSettingsState,
+    planner: com.example.chat.PlannerModel?,
+    onSelectPlanner: () -> Unit,
+    onAssignments: () -> Unit,
     installedModels: List<ModelEntity>,
     activeLocalModelId: Long?,
     onSelectCloud: (CloudProviderId, String, String) -> Unit,
@@ -67,6 +72,21 @@ internal fun ModelSwitcherSheet(
                 Modifier.heightIn(max = 440.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                item("planner") {
+                    InsetGroup {
+                        SettingsNavigationRow(
+                            title = "Planner",
+                            subtitle = planner?.label ?: "Set up assigned models",
+                            icon = Icons.Default.AccountTree,
+                            trailingIcon = if (cloudSettings.plannerActive && planner != null) Icons.Default.CheckCircle else Icons.Default.ChevronRight,
+                            modifier = Modifier.testTag("switcher_planner"),
+                            onClick = {
+                                onDismiss()
+                                if (planner == null) onAssignments() else onSelectPlanner()
+                            }
+                        )
+                    }
+                }
                 item("cloud_header") {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -189,7 +209,7 @@ internal fun ModelSwitcherSheet(
                             )
                         } else {
                             installedModels.forEachIndexed { index, model ->
-                                val isSelected = activeCloud == null && activeLocalModelId == model.id
+                                val isSelected = !cloudSettings.plannerActive && activeCloud == null && activeLocalModelId == model.id
                                 Row(
                                     Modifier
                                         .fillMaxWidth()

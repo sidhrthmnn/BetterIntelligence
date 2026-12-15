@@ -162,8 +162,11 @@ internal fun AnswerCard(
                                 citationText = colors.citationText,
                             )
                         }
+                        sources.filter { it.kind == "GENERATED" }.forEach { media ->
+                            OutlinedButton(onClick = { runCatching { uri.openUri(media.url) } }) { Text(media.title) }
+                        }
                         SourceReferences(
-                            sources = sources,
+                            sources = sources.filterNot { it.kind == "GENERATED" },
                             selectedId = selected,
                             onDismiss = { selected = null },
                             cardColor = colors.answerInnerCard,

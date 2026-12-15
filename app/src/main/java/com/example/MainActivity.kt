@@ -330,6 +330,9 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
                     AppTab.MODELS -> ModelsScreen(viewModel)
                     AppTab.CONNECT -> ConnectScreen(viewModel)
                     AppTab.SETTINGS -> SettingsScreen(viewModel)
+                    AppTab.ASSIGNED -> AssignedModelsScreen(viewModel)
+                    AppTab.ROLE_PICKER -> RolePickerScreen(viewModel, viewModel.assignmentRole)
+                    AppTab.LOCAL_DEFAULTS -> LocalDefaultsScreen(viewModel, allModels)
                     AppTab.OPTIMISE -> AutomaticSetupScreen(viewModel)
                     AppTab.APPEARANCE -> AppearanceScreen(viewModel)
                     AppTab.PRIVACY -> PrivacyScreen()
@@ -348,7 +351,10 @@ internal fun MainAppContent(viewModel: AiCoreViewModel, chat: ChatViewModel) {
     if (showModelSwitcher) {
         ModelSwitcherSheet(
             cloudSettings = cloudSettings,
-            installedModels = allModels.filter { it.isInstalled },
+            installedModels = allModels.filter { it.isInstalled && com.example.tasks.TaskType.TEXT_GENERATION in com.example.tasks.TaskModels.capabilities(it) },
+            planner = com.example.chat.PlannerCatalog.assigned(com.example.chat.Role.PLANNER, allModels, cloudSettings),
+            onSelectPlanner = chat::selectPlanner,
+            onAssignments = { navigate(AppTab.ASSIGNED) },
             activeLocalModelId = activeModel?.id,
             onSelectCloud = { provider, model, endpoint -> chat.selectCloudModel(provider, model, endpoint) },
             onSelectLocalModel = { model -> chat.selectLocalModel(model) },

@@ -84,8 +84,8 @@ internal class LiteRtMediaBackend(private val engine: InferenceEngine) {
 
 /** One admission and fallback path for both chat images and external media. */
 internal suspend fun AiCoreRepository.runMediaTask(pkg: String, request: TaskRequest, config: CapabilitySettings, bytes: ByteArray,
-    onModel: (ModelEntity) -> Unit, phase: (String) -> Unit, stream: (String) -> Unit): TaskResult {
-    val candidates = orderedTaskModels(request.type, pkg, request.modelId, true, config)
+    onModel: (ModelEntity) -> Unit, phase: (String) -> Unit, stream: (String) -> Unit, exactId: Long? = null): TaskResult {
+    val candidates = orderedTaskModels(request.type, pkg, request.modelId, true, config).filter { exactId == null || it.id == exactId }
     if (candidates.isEmpty()) throw TaskFailure("MODEL_REQUIRED", if (request.type.input == "image")
         "Install a compatible vision model in Models." else "Install a compatible audio model in Models.")
     val cap = taskSettings.resourcePolicy.value.maxMemoryMb

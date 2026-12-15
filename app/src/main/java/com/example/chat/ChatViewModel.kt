@@ -30,10 +30,11 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal enum class ChatMode {
-    AUTO, LOCAL, CLOUD;
+    AUTO, LOCAL, CLOUD, PLANNER;
 
     companion object {
         fun saved(value: String?): ChatMode = when (value) {
+            "PLANNER" -> PLANNER
             "LOCAL" -> LOCAL
             "CLOUD" -> CLOUD
             else -> AUTO
@@ -70,6 +71,32 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     private val sharing = SharingStarted.WhileSubscribed(5000)
 
     val cloudSettings: StateFlow<CloudSettingsState> = repository.cloudStore.state
+    private val planner = ChatPlanner(repository, inference)
+    private val pendingHandoff = MutableStateFlow<CloudHandoff?>(null)
+    val handoff = pendingHandoff.asStateFlow()
+    private var approval: CompletableDeferred<Boolean>? = null
+
+    fun confirmHandoff(request: CloudHandoff, accept: Boolean) {
+        if (pendingHandoff.value === request) approval?.complete(accept)
+    }
+
+    private suspend fun confirm(request: CloudHandoff) {
+        val response = CompletableDeferred<Boolean>()
+        approval = response
+        pendingHandoff.value = request
+        try {
+            if (!response.await()) throw CancellationException("Cloud handoff declined")
+        } finally {
+            approval = null
+            pendingHandoff.value = null
+        }
+    }
+
+    fun selectPlanner() {
+        repository.cloudStore.selectPlanner()
+        notice("")
+    }
+
     val activeModel: StateFlow<ModelEntity?> = repository.activeModel.stateIn(viewModelScope, sharing, null)
     val allModels: StateFlow<List<ModelEntity>> = repository.allModels.stateIn(viewModelScope, sharing, emptyList())
 
@@ -95,7 +122,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
 
     val vision = combine(repository.allModels, repository.taskSettings.values, cloudSettings) { models, configuration, cloud ->
         val activeCloud = cloud.activeCloudOrNull()
-        if (activeCloud != null) {
+        if (cloud.plannerActive) {
+            PlannerCatalog.assigned(Role.IMAGE, models, cloud) != null
+        } else if (activeCloud != null) {
             activeCloud.first.provider.supportsVision
         } else {
             configuration[TaskType.IMAGE_UNDERSTANDING]?.enabled != false &&
@@ -104,7 +133,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
     }.stateIn(viewModelScope, sharing, false)
 
     val installedText = combine(repository.allModels, cloudSettings) { models, cloud ->
-        cloud.isCloudActive() || models.any { it.isInstalled && TaskType.TEXT_GENERATION in TaskModels.capabilities(it) }
+        cloud.plannerActive || cloud.isCloudActive() || models.any { it.isInstalled && TaskType.TEXT_GENERATION in TaskModels.capabilities(it) }
     }.stateIn(viewModelScope, sharing, true)
 
     private var generation: Job? = null
@@ -256,15 +285,21 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         val question = text.trim().ifBlank { when (entry.attachment) {
             is ChatAttachment.Document -> "Summarise this document."
             is ChatAttachment.Image -> "Describe this image."
+            is ChatAttachment.Clip -> if (entry.attachment.video) "Describe this video." else "Transcribe this recording."
             null -> return
         } }.take(8192)
         if (generation?.isActive == true || switching || entry.readingAttachment) return
         draftSave?.cancel()
         // Freeze the confirmed identity when Send is tapped, not when the coroutine
         // eventually reaches the network. Never silently route to another provider.
-        val cloudSelection = repository.cloudStore.state.value.activeCloudOrNull()
+        val snapshot = repository.cloudStore.state.value
+        if (!snapshot.plannerActive && entry.attachment is ChatAttachment.Clip) {
+            notice("Select Planner to send audio or video.")
+            return
+        }
+        val cloudSelection = snapshot.activeCloudOrNull()
         val webSearch = entry.webSearchOverride ?: repository.cloudStore.state.value.cloudWebSearchDefault
-        val activeSelectionMode = if (cloudSelection != null) ChatMode.CLOUD.name else ChatMode.LOCAL.name
+        val activeSelectionMode = if (snapshot.plannerActive) ChatMode.PLANNER.name else if (cloudSelection != null) ChatMode.CLOUD.name else ChatMode.LOCAL.name
         mutableActivity.value = ChatActivity("Preparing your request…")
         generation = viewModelScope.launch {
             var row: ChatMessageEntity? = null
@@ -281,7 +316,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
                 row = assistant.copy(id = repository.insertChatMessage(assistant))
                 val idOfResponse = row.id
                 mutableActivity.update { it?.copy(messageId = idOfResponse) }
-                val result = answer(question, history, entry, cloudSelection, webSearch)
+                val result = answer(question, history, entry, cloudSelection, webSearch, snapshot)
                 val sourceJson = GroundingResult(sources = result.sources).json()
                 repository.updateChatMessage(
                     row.copy(
@@ -323,7 +358,8 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
         history: List<ChatMessageEntity>,
         entry: ChatComposerState,
         cloudSelection: Pair<CloudProviderState, String>?,
-        webSearch: Boolean
+        webSearch: Boolean,
+        snapshot: CloudSettingsState
     ): ChatOutput {
         fun phase(value: String) { mutableActivity.update { it?.copy(phase = value) } }
         val draft = StringBuilder()
@@ -342,6 +378,9 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             .filter { it.role in setOf("user", "assistant") && it.messageState in setOf("COMPLETE", "STOPPED", "LENGTH_LIMIT") }
             .map { ChatTurn(it.role, it.content) }
 
+        if (snapshot.plannerActive) {
+            return planner.run(snapshot, question, turns, attached, ::phase, ::delta, ::confirm)
+        }
         if (cloudSelection != null) {
             val (providerState, modelId) = cloudSelection
             val webEnabled = providerState.provider.supportsNativeWebSearch && webSearch && attached == null
@@ -353,6 +392,7 @@ internal class ChatViewModel(application: Application) : AndroidViewModel(applic
             )
 
             val (userPrompt, images) = when (attached) {
+                is ChatAttachment.Clip -> throw TaskFailure("UNSUPPORTED", "Select Planner to use this clip.")
                 is ChatAttachment.Image -> {
                     if (!providerState.provider.supportsVision) {
                         throw TaskFailure(

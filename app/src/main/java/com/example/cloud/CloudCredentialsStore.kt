@@ -79,6 +79,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
                 require(cleanKey.length >= 6 && '\n' !in cleanKey && '\r' !in cleanKey) {
                     "Enter a valid API key."
                 }
+                if (cachedKeys[provider] != cleanKey) invalidatePlanner(provider)
                 cachedKeys[provider] = cleanKey
                 persistKeysLocked()
             }
@@ -86,6 +87,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             val updatedEndpoint = normalizedUrl.ifBlank { provider.defaultBaseUrl }
             val editor = prefs.edit()
             if (previousEndpoint != updatedEndpoint) {
+                invalidatePlanner(provider)
                 if (provider == CloudProviderId.fromName(prefs.getString(PREF_ACTIVE_PROVIDER, null))) {
                     editor.putString(PREF_ACTIVE_MODE, MODE_LOCAL)
                         .remove(PREF_ACTIVE_PROVIDER)
@@ -104,6 +106,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
     fun deleteApiKey(provider: CloudProviderId) {
         synchronized(lock) {
             ensureKeysLoadedLocked()
+            invalidatePlanner(provider)
             cachedKeys.remove(provider)
             persistKeysLocked()
             removeClientAssignmentsForProviderLocked(provider)
@@ -119,6 +122,39 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             editor.apply()
             _state.value = readStateLocked()
         }
+    }
+
+    fun assignRole(role: String, id: String?) = synchronized(lock) {
+        prefs.edit().putString("planner.$role", id).apply()
+        _state.value = readStateLocked()
+    }
+
+    fun selectPlanner() = synchronized(lock) {
+        if (_state.value.plannerAssignments["PLANNER"] == null) return@synchronized
+        prefs.edit().putString(PREF_ACTIVE_MODE, "planner")
+            .remove(PREF_ACTIVE_PROVIDER).remove(PREF_ACTIVE_MODEL).remove(PREF_CONFIRMED_ENDPOINT).apply()
+        _state.value = readStateLocked()
+    }
+
+    fun saveCreationModels(ids: Set<String>, expectedKey: String) = synchronized(lock) {
+        if (cachedKeys[CloudProviderId.XAI] != expectedKey) return@synchronized
+        prefs.edit().putStringSet("creationModels", ids).apply()
+        _state.value = readStateLocked()
+    }
+
+    fun plannerKey(role: String, id: String, provider: CloudProviderId, endpoint: String): String? = synchronized(lock) {
+        val state = _state.value
+        cachedKeys[provider]?.takeIf { state.plannerActive && state.plannerAssignments[role] == id &&
+            state.providerState(provider).effectiveBaseUrl == endpoint }
+    }
+
+    private fun invalidatePlanner(provider: CloudProviderId) {
+        val editor = prefs.edit().remove(prefFetched(provider))
+        if (provider == CloudProviderId.XAI) editor.remove("creationModels")
+        _state.value.plannerAssignments.forEach { (role, id) ->
+            if (id.startsWith("${provider.name}:")) editor.remove("planner.$role")
+        }
+        editor.apply()
     }
 
     fun selectLocal() {
@@ -367,6 +403,10 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             activeSelection = activeSelection,
             providers = providers,
             cloudWebSearchDefault = prefs.getBoolean(PREF_WEB_SEARCH_DEFAULT, false),
+            plannerActive = mode == "planner",
+            plannerAssignments = prefs.all.filterKeys { it.startsWith("planner.") }
+                .mapKeys { it.key.removePrefix("planner.") }.mapValues { it.value.toString() },
+            creationModels = prefs.getStringSet("creationModels", null).orEmpty().toSet(),
             clientAssignments = validAssignments
         )
     }

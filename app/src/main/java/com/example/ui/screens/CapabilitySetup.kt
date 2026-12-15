@@ -56,24 +56,22 @@ internal fun CapabilityFilters(selection: String, labels: List<String>, select: 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, focus: ModelEntity?, onClose: () -> Unit) {
+internal fun LocalDefaultsScreen(viewModel: AiCoreViewModel, models: List<ModelEntity>) {
     val settings by viewModel.taskSettings.collectAsState()
     val acceleration by viewModel.accelerationCapabilities.collectAsState()
     val autoFallback by viewModel.autoRamFallback.collectAsState()
     val primaryId by viewModel.primaryModelId.collectAsState()
     val fallback by viewModel.secondaryModel.collectAsState()
-    var selected by rememberSaveable(focus?.id) { mutableStateOf<TaskType?>(null) }
-    val types = TaskType.entries.filter { it in TaskModels.implemented && (focus == null || it in TaskModels.capabilities(focus)) }
+    var selected by rememberSaveable { mutableStateOf<TaskType?>(null) }
+    val types = TaskType.entries.filter { it in TaskModels.implemented }
     val type = selected?.takeIf { it in types }
     val installed = models.filter { it.isInstalled }
     fun name(id: Long?): String? = installed.find { it.id == id }?.let {
         it.name.substringBefore(" · ") + " · " + if (it.filename.endsWith(".litertlm", true)) "LiteRT" else "GGUF"
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
+    androidx.activity.compose.BackHandler(type != null) { selected = null }
+    Box(Modifier.fillMaxSize().padding(top = 12.dp)) {
         AnimatedContent(
             targetState = type,
             transitionSpec = {
@@ -92,7 +90,7 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (selectedType == null) {
-                    Text(focus?.name?.substringBefore(" · ") ?: "AI assignments", style = MaterialTheme.typography.headlineSmall)
+                    Text("Local tasks and fallbacks", style = MaterialTheme.typography.headlineSmall)
                     for (item in types) {
                         val config = settings.getValue(item)
                         val compatible = installed.any { item in TaskModels.capabilities(it) }
@@ -129,13 +127,11 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                             }
                         }
                     }
-                    if (focus == null) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        TaskSwitch("Automatic text fallback", autoFallback) { viewModel.setAutoRamFallback(it) }
-                        if (autoFallback) {
-                            fallback?.let {
-                                Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    TaskSwitch("Automatic text fallback", autoFallback) { viewModel.setAutoRamFallback(it) }
+                    if (autoFallback) {
+                        fallback?.let {
+                            Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 } else {
@@ -145,7 +141,7 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("All assignments")
+                        Text("On-device defaults")
                     }
                     Text(selectedType.label, style = MaterialTheme.typography.headlineSmall)
                     val configured = settings.getValue(selectedType)
@@ -166,25 +162,6 @@ internal fun MyAiSetup(viewModel: AiCoreViewModel, models: List<ModelEntity>, fo
                         }
                         OptionMenu("Fallback model", configured.fallbackId, listOf<Long?>(null) + ids.filter { it != configured.primaryId }, ::backup) { id ->
                             viewModel.updateTaskSettings(selectedType) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
-                        }
-                        if (focus?.id in ids) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val id = focus?.id
-                                Button(
-                                    enabled = id != configured.primaryId,
-                                    shape = RoundedCornerShape(12.dp),
-                                    onClick = {
-                                        viewModel.updateTaskSettings(selectedType) { it.copy(primaryId = id, fallbackId = it.fallbackId.takeUnless { fallbackId -> fallbackId == id }) }
-                                    }
-                                ) { Text("Set as primary") }
-                                OutlinedButton(
-                                    enabled = id != configured.primaryId && id != configured.fallbackId,
-                                    shape = RoundedCornerShape(12.dp),
-                                    onClick = {
-                                        viewModel.updateTaskSettings(selectedType) { it.copy(fallbackId = id.takeUnless { modelId -> modelId == it.primaryId }) }
-                                    }
-                                ) { Text("Set as fallback") }
-                            }
                         }
                         val backends = if (selectedType in TaskModels.text) buildList {
                             add(ProcessingMode.AUTO); add(ProcessingMode.CPU)

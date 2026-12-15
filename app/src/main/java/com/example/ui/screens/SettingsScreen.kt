@@ -41,16 +41,13 @@ import com.example.ui.theme.SlateLightSurface
 @Composable
 fun SettingsScreen(viewModel: AiCoreViewModel) {
     val appearance by viewModel.appearance.collectAsState()
-    val models by viewModel.allModels.collectAsState()
     val cloudSettings by viewModel.cloudSettings.collectAsState()
-    val activeCloud = cloudSettings.activeCloudOrNull()
     val configuredCount = cloudSettings.configuredProviders().size
     val cloudSubtitle = if (configuredCount > 0) {
         "$configuredCount ${if (configuredCount == 1) "provider" else "providers"} configured"
     } else {
         "OpenAI, Claude, Gemini, Grok & more"
     }
-    var assignments by remember { mutableStateOf(false) }
     var downloadsExpanded by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
@@ -70,11 +67,11 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
                 )
                 SettingsRowDivider()
                 SettingsNavigationRow(
-                    title = "Models & intelligence",
-                    subtitle = "Automatic and task-specific model choices",
+                    title = "Assigned models",
+                    subtitle = "Choose a planner and models for each task",
                     icon = Icons.Default.Memory,
                     modifier = Modifier.testTag("setting_Models and intelligence"),
-                    onClick = { assignments = true },
+                    onClick = { viewModel.selectTab(AppTab.ASSIGNED) },
                 )
                 SettingsRowDivider()
                 SettingsNavigationRow(
@@ -163,7 +160,6 @@ fun SettingsScreen(viewModel: AiCoreViewModel) {
             )
         }
     }
-    if (assignments) MyAiSetup(viewModel, models, null) { assignments = false }
 }
 
 @Composable

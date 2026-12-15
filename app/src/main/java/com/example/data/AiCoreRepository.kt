@@ -730,8 +730,8 @@ class AiCoreRepository(
     }
 
     internal suspend fun selectTaskTextModel(pkg: String, type: TaskType, preferred: Long?,
-        configuration: CapabilitySettings, requestedContext: Int, onLoading: (ModelEntity) -> Unit): Pair<ModelEntity, Int> {
-        val ranked = orderedTaskModels(type, pkg, preferred, true, configuration)
+        configuration: CapabilitySettings, requestedContext: Int, exactId: Long? = null, onLoading: (ModelEntity) -> Unit): Pair<ModelEntity, Int> {
+        val ranked = orderedTaskModels(type, pkg, preferred, true, configuration).filter { exactId == null || it.id == exactId }
         if (ranked.isEmpty()) throw TaskFailure("MODEL_REQUIRED", "Download and configure a model in Better Intelligence")
         return resolutionLock.withLock {
             var lastFailure: Exception? = null
