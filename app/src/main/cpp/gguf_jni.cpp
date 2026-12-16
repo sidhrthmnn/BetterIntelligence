@@ -224,7 +224,7 @@ size_t utf8Prefix(const std::string &text) {
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_engine_NativeGguf_runtimeInfo(JNIEnv *env, jobject, jboolean allowGpuProbe) {
+Java_com_betterintelligence_engine_NativeGguf_runtimeInfo(JNIEnv *env, jobject, jboolean allowGpuProbe) {
     try {
         std::lock_guard<std::mutex> lock(guard);
         initialize(); if (allowGpuProbe) probeGpu();
@@ -239,7 +239,7 @@ Java_com_example_engine_NativeGguf_runtimeInfo(JNIEnv *env, jobject, jboolean al
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_example_engine_NativeGguf_prepare(JNIEnv *env, jobject, jbyteArray pathBytes, jint gpuLayers, jint threads, jint contextSize) {
+Java_com_betterintelligence_engine_NativeGguf_prepare(JNIEnv *env, jobject, jbyteArray pathBytes, jint gpuLayers, jint threads, jint contextSize) {
     try {
         std::lock_guard<std::mutex> lock(guard);
         initialize();
@@ -290,13 +290,13 @@ Java_com_example_engine_NativeGguf_prepare(JNIEnv *env, jobject, jbyteArray path
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_example_engine_NativeGguf_release(JNIEnv *, jobject) {
+Java_com_betterintelligence_engine_NativeGguf_release(JNIEnv *, jobject) {
     std::lock_guard<std::mutex> lock(guard);
     model.reset(); path.clear(); loadedLayers = 0;
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_example_engine_NativeGguf_countTokens(JNIEnv *env, jobject, jbyteArray textBytes) {
+Java_com_betterintelligence_engine_NativeGguf_countTokens(JNIEnv *env, jobject, jbyteArray textBytes) {
     std::lock_guard<std::mutex> lock(guard);
     if (!model) return -1;
     const auto text = bytes(env, textBytes);
@@ -306,7 +306,7 @@ Java_com_example_engine_NativeGguf_countTokens(JNIEnv *env, jobject, jbyteArray 
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jbyteArray promptBytes,
+Java_com_betterintelligence_engine_NativeGguf_generateWithThinking(JNIEnv *env, jobject, jbyteArray promptBytes,
         jbyteArray systemBytes, jobject observer, jint maxTokens, jint threads, jint contextSize,
         jfloat temperature, jfloat topP, jint topK, jint timeoutMs,
         jobjectArray historyRoles, jobjectArray historyContents, jboolean enableThinking,
@@ -544,11 +544,11 @@ static jfloatArray encodeBert(JNIEnv *env, jbyteArray fileBytes, jobjectArray te
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_example_engine_NativeGguf_rankPassages(JNIEnv *env, jobject, jbyteArray fileBytes, jobjectArray texts) {
+Java_com_betterintelligence_engine_NativeGguf_rankPassages(JNIEnv *env, jobject, jbyteArray fileBytes, jobjectArray texts) {
     return encodeBert(env, fileBytes, texts, false);
 }
 
 extern "C" JNIEXPORT jfloatArray JNICALL
-Java_com_example_engine_NativeGguf_embedText(JNIEnv *env, jobject, jbyteArray fileBytes, jobjectArray texts) {
+Java_com_betterintelligence_engine_NativeGguf_embedText(JNIEnv *env, jobject, jbyteArray fileBytes, jobjectArray texts) {
     return encodeBert(env, fileBytes, texts, true);
 }

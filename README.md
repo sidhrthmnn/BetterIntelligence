@@ -1,5 +1,7 @@
 # Better Intelligence
 
+[Current documentation and version archive](docs/README.md)
+
 Better Intelligence is a local-first Android assistant and a shared inference engine for other apps. It opens in chat and can research current public information after you enable web search. The drawer provides conversation history, Models, Connected apps and Settings.
 
 **Models** separates installed models and downloads. Choose automatic assignment or configure a primary and fallback for individual tasks. In **Connected apps**, grant capability access separately for every client. BI and connected apps share model ownership. See the [assistant architecture and Neuron migration guide](docs/ASSISTANT_ARCHITECTURE.md).
@@ -64,7 +66,7 @@ Install Better Intelligence, download and select a model. Consumer apps declare:
 <queries><package android:name="com.aistudio.betterintelligence.mobile" /></queries>
 ```
 
-Copy both AIDL files from `app/src/main/aidl/com/example/ipc/` and optionally `LocalAiCoreClient.kt` from `app/src/main/java/com/example/ipc/`. Enable `buildFeatures { aidl = true }`. Preserve the AIDL package names. Bind to action `com.aistudio.betterintelligence.mobile.ACTION_BIND_AI_CORE` in package `com.aistudio.betterintelligence.mobile`. Make Binder generation calls on a worker thread; streaming callbacks run on Binder threads.
+Copy all three AIDL files from `app/src/main/aidl/com/example/ipc/` and optionally `LocalAiCoreClient.kt` from `app/src/main/java/com/betterintelligence/ipc/`. Enable `buildFeatures { aidl = true }`. Preserve the AIDL package names. Bind to action `com.aistudio.betterintelligence.mobile.ACTION_BIND_AI_CORE` in package `com.aistudio.betterintelligence.mobile`. Make Binder generation calls on a worker thread; streaming callbacks run on Binder threads.
 
 The first status or inference request creates a pending entry in **Connected Apps**. The user enables its access switch to approve access, and may block or rate-limit it later. Access checks use the caller UID's package, never a package supplied by the consumer. Prompts and responses from external apps are not retained in access logs. Consumers can generate synchronously or stream tokens, summarize, classify, read model readiness and telemetry, or cancel their own Binder inference. Embeddings are explicitly unsupported because these are text-generation models.
 
@@ -81,7 +83,7 @@ Use JDK 21, Android SDK 36.1, NDK 28.0.12433566 and CMake 3.22.1. Configure `sdk
 `ModelLibraryTest` checks the pinned catalog, recommendations, download versus activation requirements, available real files and absence of fake readiness. `HuggingFaceCatalogTest` checks immutable URLs, checksums, safe filenames and unsupported-file filtering. `GgufInferenceTest` checks actual offline inference with SmolLM2, Qwen and Gemma, model switching, permissions, rate limits and checksum mismatches. For the device test, install the debug and test APKs, place the 135M, 0.5B, 1B and three new GGUF files in the app's private `files/models/` directory with adb/run-as, disable networking, then run:
 
 ```sh
-adb shell am instrument -w -e class com.example.GgufInferenceTest com.aistudio.betterintelligence.mobile.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.betterintelligence.GgufInferenceTest com.aistudio.betterintelligence.mobile.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 The native engine uses ordinary process memory and Android lifecycle rules. A bound consumer keeps the service alive while connected; installed apps cannot access AI automatically without implementing Binder integration.

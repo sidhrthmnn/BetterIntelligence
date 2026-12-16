@@ -34,7 +34,7 @@
 
     <application
         android:networkSecurityConfig="@xml/network_security_config"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_bi_launcher"
@@ -49,7 +49,7 @@
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         
         <activity
-            android:name=".MainActivity"
+            android:name="com.example.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:windowSoftInputMode="adjustResize"
@@ -63,7 +63,7 @@
         <!-- Reinstall-safe IPC enrollment is enforced by LocalAiCaller using
              Binder UID + installed manifest declaration. BI scopes gate work. -->
         <service
-            android:name=".ipc.LocalAiCoreService"
+            android:name="com.example.ipc.LocalAiCoreService"
             android:exported="${localAiExported}">
             <intent-filter>
                 <action android:name="${applicationId}.ACTION_BIND_AI_CORE" />
@@ -71,18 +71,18 @@
             </intent-filter>
         </service>
 
-        <service android:name=".service.ModelTransferJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
-        <receiver android:name=".service.ModelDownloadAction" android:exported="false" />
+        <service android:name="com.example.service.ModelTransferJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <receiver android:name="com.example.service.ModelDownloadAction" android:exported="false" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync" tools:node="merge" />
         <!-- Dedicated On-Device Inference Foreground Service -->
         <service
-            android:name=".service.InferenceForegroundService"
+            android:name="com.example.service.InferenceForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
         <!-- System-wide AI Brain Action Activity (Process Text floating toolbar & Share) -->
         <activity
-            android:name=".ipc.BrainTextActionActivity"
+            android:name="com.example.ipc.BrainTextActionActivity"
             android:label="Polish with Better Intelligence"
             android:theme="@style/Theme.MyApplication"
             android:exported="${localAiExported}">
@@ -104,7 +104,7 @@
 
         <!-- Zero-SDK ContentProvider for Cross-App AI Brain Queries & Shared RAG Memory -->
         <provider
-            android:name=".ipc.AiBrainContentProvider"
+            android:name="com.example.ipc.AiBrainContentProvider"
             android:authorities="${applicationId}.provider"
             android:exported="${localAiExported}" />
 

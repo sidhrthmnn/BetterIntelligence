@@ -117,7 +117,7 @@ def main():
                     continue
                 adb('shell', 'am', 'force-stop', PACKAGE)
                 print('RUNNING', model['id'], args.phase, backend, size, flush=True)
-                result = adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'com.example.CandidateEvaluationTest',
+                result = adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'com.betterintelligence.CandidateEvaluationTest',
                     '-e', 'candidateModel', name, '-e', 'candidateBackend', backend, '-e', 'candidateContext', size,
                     '-e', 'candidateSha256', model['sha256'],
                     '-e', 'candidateResetCache', str(args.reset_auto_cache and backend == 'AUTO').lower(),

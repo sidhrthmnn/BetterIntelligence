@@ -7,7 +7,7 @@ use jni::{
 /// The only exported JNI entry point. Byte arrays preserve ordinary UTF-8 and
 /// are bounded before copying. No Java references survive the call.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_example_rustcore_NativeIntelligence_dispatch(
+pub extern "system" fn Java_com_betterintelligence_rustcore_NativeIntelligence_dispatch(
     env: JNIEnv,
     _receiver: JObject,
     input: JByteArray,

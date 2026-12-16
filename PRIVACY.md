@@ -5,9 +5,9 @@ Public policy: https://haveanidea.co/better-intelligence/privacy/
 
 ## Local models and connected apps
 
-On-device AI uses downloaded or imported models and does not send inference requests to cloud providers by default. Connected-app requests, selected-text polishing, and any permitted memory used by connected apps are processed on-device, even if cloud chat is active in Better Intelligence. If you configure a cloud API key and explicitly assign that cloud model to a specific connected app (after reviewing its destination notice), requests from that app use the assigned cloud provider while unassigned apps remain on-device. Connected apps use Android identity checks and your explicit grants, which you can revoke at any time; deleting an API key, changing its endpoint, or revoking an app reverts it to local models. Connected apps cannot read your Better Intelligence chat history or attachments. Their own privacy policies apply to what they do with results.
+On-device AI uses downloaded or imported models and does not send inference requests to cloud providers by default. Connected apps use local models by default, even if cloud chat is active. You can approve a cloud provider as the primary or backup text model for an individual app. A backup can receive the original request, including permitted app context, when the primary fails before returning output. BI does not add saved memory notes to cloud requests. Remove the assignment, revoke app access or delete the provider key to stop future use. Connected apps cannot read your Better Intelligence chat history or attachments. Their own privacy policies apply to what they do with results.
 
-Chats, drafts, local memory, settings, and grants are stored in private app storage. Delete chats from the conversation drawer and manage memory or revoke grants in Settings. Model files and credentials are excluded from Android backup. Android's backup settings apply to other eligible app data.
+Chats, drafts, local memory, settings, and grants are stored in private app storage. Delete chats from the conversation drawer and manage memory or revoke grants in Settings. BI opts out of Android backup and excludes app data from cloud backup and device transfer. Use Import & export to move conversations manually. Keep exported files private.
 
 ## Optional cloud chat
 

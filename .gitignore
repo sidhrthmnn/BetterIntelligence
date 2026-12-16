@@ -40,3 +40,12 @@ debug.keystore
 __pycache__/
 *.pyc
 /rust-core/target/
+
+# Local training workspaces and one-off browser diagnostics
+/models/BI-1s/
+/models/BI-One-1.1-E2B/
+/scripts/check_*.js
+/scripts/click_save_draft.js
+/scripts/set_file_input_cdp.js
+/scripts/test_browser_ws.js
+/scripts/upload_bundle_cdp.js

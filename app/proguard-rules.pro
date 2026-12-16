@@ -1,5 +1,5 @@
 # WorkManager persists these names in queued requests across app upgrades.
--keep,allowoptimization class com.example.service.* extends androidx.work.ListenableWorker {
+-keep,allowoptimization class com.**.service.* extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 

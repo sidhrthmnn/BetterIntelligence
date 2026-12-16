@@ -18,7 +18,7 @@ Install Better Intelligence, download a model in Models, and tap Use model. In t
 
 **BI reinstall recovery (2.7+):** Keep the same manifest declaration and package visibility. Android can revoke the custom normal permission when BI is removed without restoring it to already-installed clients. BI now validates enrollment using the real Binder UID and its installed package's requested permissions, then applies the existing BI approval and scope policy. The service/provider do not rely on that revocable install-time grant. Never provide a caller identity in extras. After a clean BI reinstall, retry the connection and approve the pending app in BI again; do not reinstall the client. A running client should release a dead Binder and retry its normal connection/status flow. No protocol or transaction ID change is required.
 
-No INTERNET permission is needed in the consumer. Copy [LocalAiPolishClient.kt](../app/src/main/java/com/example/ipc/LocalAiPolishClient.kt) into the consumer. It requires Kotlin coroutines and has no AIDL dependency. Keep or change its Kotlin package and update the import in your app.
+No INTERNET permission is needed in the consumer. Copy [LocalAiPolishClient.kt](../app/src/main/java/com/betterintelligence/ipc/LocalAiPolishClient.kt) into the consumer. It requires Kotlin coroutines and has no AIDL dependency. Keep or change its Kotlin package and update the import in your app.
 
 ```kotlin
 val ai = LocalAiPolishClient(applicationContext)
@@ -98,7 +98,7 @@ Polish uses a fixed English proofreading prompt with deterministic sampling. Kee
 
 ## Binder compatibility
 
-Copy both files from `app/src/main/aidl/com/example/ipc/`, preserve their package, and enable `buildFeatures { aidl = true }`. Bind to action `com.aistudio.betterintelligence.mobile.ACTION_BIND_AI_CORE` in package `com.aistudio.betterintelligence.mobile`. API v2 appends `getServiceStatus()` and `polishText(String)` after all existing methods, preserving their transaction IDs. Both return the same Bundle contract as the provider. A consumer using these methods requires a v2 service. The optional `LocalAiCoreClient` provides `connect()`, worker-dispatched `generate()`, `polish()` and `serviceStatus()` helpers; unbind when the owning lifecycle ends.
+Copy all three files from `app/src/main/aidl/com/example/ipc/`, preserve their package, and enable `buildFeatures { aidl = true }`. Bind to action `com.aistudio.betterintelligence.mobile.ACTION_BIND_AI_CORE` in package `com.aistudio.betterintelligence.mobile`. API v2 appends `getServiceStatus()` and `polishText(String)` after all existing methods, preserving their transaction IDs. Both return the same Bundle contract as the provider. A consumer using these methods requires a v2 service. The optional `LocalAiCoreClient` provides `connect()`, worker-dispatched `generate()`, `polish()` and `serviceStatus()` helpers; unbind when the owning lifecycle ends.
 
 The older methods remain available. The **Allow app access** switch in Connected apps authorizes the app’s supported capabilities, including shared memory reads and writes. Individual memory-item grants, memory policy, and confirmation for each model download still apply. Turning the switch off revokes access; existing limited grants do not expand unless the user turns the switch off and back on. Opening or refreshing **Connected apps** scans visible keyboards, system apps, and apps advertising `com.aistudio.betterintelligence.mobile.ACTION_CLIENT_DISCOVERY` that declare `BIND_LOCAL_AI_CORE`, without altering existing connections. Embeddings remain unsupported. Apps sharing an Android UID share its access decision; package names supplied by clients never grant access. New client policies are unapproved with memory sharing disabled. Existing user-approved policies retain their choices.
 
@@ -119,3 +119,13 @@ For device integration tests, install all four debug APKs and put the pinned Qwe
 For the rate-limit case, set `approveSample=true` and `requestLimit=1` in setup, then run the sample test with `expectedStatus=READY` and `rateLimited=true`: its first provider polish succeeds and its Binder polish returns `RATE_LIMITED`. Disable emulator Wi-Fi and mobile data before the approved case to verify offline operation.
 
 References: [Android AIDL threading rules](https://developer.android.com/develop/background-work/services/aidl), [content provider permissions](https://developer.android.com/guide/topics/providers/content-provider-creating).
+
+## Connected apps in 3.1.19
+
+The installed package remains `com.aistudio.betterintelligence.mobile`. The Kotlin namespace is now `com.betterintelligence`. Keep the three AIDL descriptors under `com.example.ipc`. Existing explicit bindings to `com.example.ipc.LocalAiCoreService`, actions, provider authority, permissions and transaction order still work. Prefer action and package binding in new integrations.
+
+Use the callback or task API for long requests. The provider and Binder share two synchronous inference slots. If both are occupied, requests fail promptly with BUSY. Check the status before using a result. For legacy text generation, classification and summarisation, treat a string beginning with `Error: BI[` as failure. The code between brackets identifies the failure. Older releases may also return `Security Error:` or `Error:`. Never insert failure text into an editor.
+
+Users can choose primary and backup models separately in Connected apps. Cloud backup requires approval for that app, model and endpoint. BI can retry a failed text request once before any output is delivered. Cancellation, access denial, invalid arguments and admission limits do not trigger fallback. Selecting None under Backup model removes the assignment. Removing the key, changing the endpoint or revoking app access clears backup consent. Global cloud chat does not enable cloud inference for clients.
+
+BI does not add saved notes to cloud prompts. An app that has been granted memory access can still include information in its own requests. The client remains responsible for its own privacy disclosures.
