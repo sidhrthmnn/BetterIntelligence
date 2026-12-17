@@ -87,7 +87,6 @@ internal class ChatPlanner(
             }
         }
         var usedCloud = false
-        val approved = mutableSetOf<String>()
         suspend fun invoke(
             role: Role, model: PlannerModel, input: String, attachment: ChatAttachment?,
             output: (String) -> Unit, planning: Boolean = false
@@ -120,15 +119,18 @@ internal class ChatPlanner(
                 }
             }
 
-            if (approved.add(model.id) || role.creation) {
+            if (role.creation || store.state.value.plannerApprovals[role.name] != model.id) {
                 phase("Waiting for your permission…")
                 confirm(CloudHandoff(model, role, if (role.creation)
                     "Send this prompt to generate one ${if (role == Role.DRAW) "image" else "5-second video"}? Charges may apply even if you stop waiting.\n\n$input"
-                    else "Allow this model to use your request, recent conversation, relevant attachments and earlier task results for this turn? Provider charges may apply."))
+                    else role.cloudPermissionText))
+                currentCoroutineContext().ensureActive()
+                ensureSelection()
+                if (!role.creation) store.approveExistingRole(role.name, model.id)
             }
             fun key(): String {
                 ensureSelection()
-                return store.plannerKey(role.name, model.id, provider, model.endpoint)
+                return store.plannerKey(role.name, model.id, provider, model.endpoint, confirmedCreation = role.creation)
                     ?: throw CloudApiException("Cloud access changed. Check Assigned models.")
             }
             usedCloud = true

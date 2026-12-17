@@ -1,6 +1,9 @@
 package com.betterintelligence.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.betterintelligence.chat.PlannerModel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -117,11 +120,37 @@ internal fun AssignedModelsScreen(vm: AiCoreViewModel) {
 }
 
 @Composable
+internal fun PlannerPermissionDialog(
+    role: Role, model: PlannerModel, onCancel: () -> Unit, onAllow: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Allow cloud access for ${role.title}?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(model.label, style = MaterialTheme.typography.titleMedium)
+                Text(model.endpoint, style = MaterialTheme.typography.bodySmall)
+                Text(role.cloudPermissionText)
+            }
+        },
+        confirmButton = { TextButton(onClick = onAllow) { Text("Always allow") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
+    )
+}
+
+@Composable
 internal fun RolePickerScreen(vm: AiCoreViewModel, role: Role) {
     val models by vm.allModels.collectAsState()
     val cloud by vm.cloudSettings.collectAsState()
     val options = remember(role, models, cloud) { PlannerCatalog.choices(role, models, cloud) }
     val current = cloud.plannerAssignments[role.name]
+    var pending by remember(role, options, current) { mutableStateOf<PlannerModel?>(null) }
+    pending?.let { model ->
+        PlannerPermissionDialog(role, model, onCancel = { pending = null }, onAllow = {
+            pending = null
+            vm.assign(role, model.id, allowCloud = true)
+        })
+    }
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -172,14 +201,23 @@ internal fun RolePickerScreen(vm: AiCoreViewModel, role: Role) {
         }
         if (options.isNotEmpty() && matches.isEmpty()) item { Text("No matching models") }
         if (current != null) item {
-            TextButton(onClick = { vm.assign(role, null) }) { Text("Remove assignment") }
+            val approved = cloud.plannerApprovals[role.name] == current
+            TextButton(onClick = { vm.assign(role, null) }) {
+                Text(if (approved) "Remove assignment and revoke access" else "Remove assignment")
+            }
         }
         matches.groupBy { it.provider }.forEach { (provider, group) ->
             item { GroupTitle(provider?.let { "Cloud · ${it.shortName}" } ?: "On this phone") }
             items(group, key = { it.id }) { model ->
                 AssignmentCard(model.name, provider?.let { model.endpoint } ?: "On-device",
                     if (provider == null) Icons.Outlined.PhoneAndroid else Icons.Outlined.Cloud,
-                    "role_option_${role.name}", selected = model.id == current) { vm.assign(role, model.id) }
+                    "role_option_${role.name}", selected = model.id == current) {
+                    when {
+                        provider == null -> vm.assign(role, model.id)
+                        model.id == current && cloud.plannerApprovals[role.name] == current -> vm.navigateBack()
+                        else -> pending = model
+                    }
+                }
             }
         }
     }

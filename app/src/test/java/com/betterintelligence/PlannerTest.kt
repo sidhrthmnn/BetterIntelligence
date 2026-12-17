@@ -105,7 +105,8 @@ class PlannerTest {
             store.updateFetchedModels(p, listOf("gemini-2.5-pro"))
             for (role in listOf(Role.PLANNER, Role.TRANSCRIBE, Role.TRANSLATE)) {
                 val options = PlannerCatalog.choices(role, emptyList(), store.state.value)
-                store.assignRole(role.name, if (role == Role.TRANSCRIBE) options.last().id else options.first().id)
+                val id = if (role == Role.TRANSCRIBE) options.last().id else options.first().id
+                store.assignRole(role.name, id, allowCloud = role == Role.PLANNER)
             }
             store.selectPlanner()
             val bodies = mutableListOf<String>()
@@ -113,7 +114,7 @@ class PlannerTest {
             val http = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
                 val buffer = okio.Buffer()
                 chain.request().body!!.writeTo(buffer)
-                val reply = replies[bodies.size]
+                val reply = replies[bodies.size % replies.size]
                 bodies.add(buffer.readUtf8())
                 val event = """data: {"candidates":[{"content":{"parts":[{"text":"$reply"}]}}]}"""
                 okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
@@ -125,16 +126,72 @@ class PlannerTest {
             val answer = planner.run(store.state.value, "Transcribe and translate into English", emptyList(),
                 ChatAttachment.Clip("voice.wav", byteArrayOf(1, 2), false), {}, { output.append(it) },
                 { approvals.add(it.role) })
-            assertEquals(listOf(Role.PLANNER, Role.TRANSCRIBE), approvals)
+            // Planner was approved at assignment. Only the two legacy tasks ask,
+            // even when a specialist uses the same model as the coordinator.
+            assertEquals(listOf(Role.TRANSCRIBE, Role.TRANSLATE), approvals)
             assertEquals(listOf(false, true, false), bodies.map { "inlineData" in it })
             assertTrue("Buenos dias" in bodies.last())
             assertEquals("Good morning", output.toString())
             assertEquals(output.toString(), answer.text)
             assertEquals("CLOUD", answer.status)
+            val next = planner.run(store.state.value, "Translate another clip", emptyList(),
+                ChatAttachment.Clip("next.wav", byteArrayOf(3, 4), false), {}, {},
+                { error("Already approved: ${it.role}") })
+            assertEquals("Good morning", next.text)
+            assertEquals(6, bodies.size)
         } finally {
             store.clearAll()
             db.close()
         }
+    }
+
+    @Test fun assignmentApprovalSurvivesReloadAndDoesNotFollowOtherModelsOrKeys() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = CloudCredentialsStore.get(context)
+        val p = CloudProviderId.OPENROUTER
+        store.clearAll()
+        try {
+            store.saveProviderConfig(p, "test-key", "nvidia/nemotron:free")
+            val id = PlannerCatalog.choices(Role.PLANNER, emptyList(), store.state.value).single().id
+            store.assignRole("PLANNER", id, allowCloud = true)
+            store.selectPlanner()
+            val reopened = CloudCredentialsStore::class.java.getDeclaredConstructor(android.content.Context::class.java)
+                .apply { isAccessible = true }.newInstance(context)
+            assertNotNull(reopened.plannerKey("PLANNER", id, p, p.defaultBaseUrl))
+            store.assignRole("CODE", id)
+            assertNull(store.plannerKey("CODE", id, p, p.defaultBaseUrl))
+            store.assignRole("PLANNER", null)
+            store.approveExistingRole("PLANNER", id)
+            assertTrue(store.state.value.plannerApprovals.isEmpty())
+            assertFalse("PLANNER" in store.state.value.plannerAssignments)
+            store.assignRole("PLANNER", id, allowCloud = true)
+            store.assignRole("PLANNER", "$id-other")
+            assertNull(store.plannerKey("PLANNER", "$id-other", p, p.defaultBaseUrl))
+            store.assignRole("PLANNER", id, allowCloud = true)
+            store.saveProviderConfig(p, "replacement-key", "nvidia/nemotron:free")
+            assertTrue(store.state.value.plannerApprovals.isEmpty())
+            assertTrue(store.state.value.plannerAssignments.isEmpty())
+            store.assignRole("PLANNER", id, allowCloud = true)
+            store.saveProviderConfig(p, null, "nvidia/nemotron:free", "https://openrouter.ai/other")
+            assertTrue(store.state.value.plannerApprovals.isEmpty())
+        } finally { store.clearAll() }
+    }
+
+    @Test fun savedApprovalNeverAuthorizesPaidCreationOnItsOwn() {
+        val store = CloudCredentialsStore.get(ApplicationProvider.getApplicationContext())
+        val provider = CloudProviderId.XAI
+        store.clearAll()
+        try {
+            store.saveProviderConfig(provider, "test-key", "grok-4")
+            store.saveCreationModels(setOf("grok-imagine-image"), "test-key")
+            val id = PlannerCatalog.choices(Role.DRAW, emptyList(), store.state.value).single().id
+            store.assignRole("PLANNER", "local:1")
+            store.assignRole("DRAW", id, allowCloud = true)
+            store.selectPlanner()
+            assertNull(store.plannerKey("DRAW", id, provider, provider.defaultBaseUrl))
+            assertNotNull(store.plannerKey("DRAW", id, provider, provider.defaultBaseUrl, confirmedCreation = true))
+            assertNull(store.plannerKey("DRAW", id, provider, provider.defaultBaseUrl))
+        } finally { store.clearAll() }
     }
 
     @Test fun plannerDoesNotGrantClientAccessAndRevocationInvalidatesSelection() {
@@ -144,7 +201,7 @@ class PlannerTest {
         try {
             store.saveProviderConfig(p, "unit-test-only", "gemini-2.5-flash")
             val id = PlannerCatalog.choices(Role.PLANNER, emptyList(), store.state.value).single().id
-            store.assignRole("PLANNER", id)
+            store.assignRole("PLANNER", id, allowCloud = true)
             assertNull(store.plannerKey("PLANNER", id, p, p.defaultBaseUrl))
             store.selectPlanner()
             assertTrue(store.state.value.plannerActive)

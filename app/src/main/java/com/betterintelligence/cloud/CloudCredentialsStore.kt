@@ -127,9 +127,21 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         }
     }
 
-    fun assignRole(role: String, id: String?) = synchronized(lock) {
-        prefs.edit().putString("planner.$role", id).apply()
+    // Keep grants separate from assignments so upgrading never implies consent.
+    // A cloud ID includes the provider, exact endpoint and model.
+    fun assignRole(role: String, id: String?, allowCloud: Boolean = false) = synchronized(lock) {
+        val grant = id?.takeIf { allowCloud && !it.startsWith("local:") }
+        prefs.edit().putString("planner.$role", id).putString("plannerApproval.$role", grant).apply()
         _state.value = readStateLocked()
+    }
+
+    // Older assignments get one explicit opt-in on first use. Never restore a
+    // removed assignment if the user changed settings while the dialog was open.
+    fun approveExistingRole(role: String, id: String) = synchronized(lock) {
+        val state = _state.value
+        if (state.plannerActive && state.plannerAssignments[role] == id) {
+            assignRole(role, id, allowCloud = true)
+        }
     }
 
     fun selectPlanner() = synchronized(lock) {
@@ -145,9 +157,14 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         _state.value = readStateLocked()
     }
 
-    fun plannerKey(role: String, id: String, provider: CloudProviderId, endpoint: String): String? = synchronized(lock) {
+    fun plannerKey(
+        role: String, id: String, provider: CloudProviderId, endpoint: String,
+        confirmedCreation: Boolean = false
+    ): String? = synchronized(lock) {
         val state = _state.value
         cachedKeys[provider]?.takeIf { state.plannerActive && state.plannerAssignments[role] == id &&
+            (if (role == "DRAW" || role == "FILM") confirmedCreation else state.plannerApprovals[role] == id) &&
+            id.startsWith("${provider.name}:${endpoint.length}:$endpoint:") &&
             state.providerState(provider).effectiveBaseUrl == endpoint }
     }
 
@@ -155,7 +172,7 @@ internal class CloudCredentialsStore private constructor(context: Context) {
         val editor = prefs.edit().remove(prefFetched(provider))
         if (provider == CloudProviderId.XAI) editor.remove("creationModels")
         _state.value.plannerAssignments.forEach { (role, id) ->
-            if (id.startsWith("${provider.name}:")) editor.remove("planner.$role")
+            if (id.startsWith("${provider.name}:")) editor.remove("planner.$role").remove("plannerApproval.$role")
         }
         editor.apply()
     }
@@ -457,6 +474,8 @@ internal class CloudCredentialsStore private constructor(context: Context) {
             plannerActive = mode == "planner",
             plannerAssignments = prefs.all.filterKeys { it.startsWith("planner.") }
                 .mapKeys { it.key.removePrefix("planner.") }.mapValues { it.value.toString() },
+            plannerApprovals = prefs.all.filterKeys { it.startsWith("plannerApproval.") }
+                .mapKeys { it.key.removePrefix("plannerApproval.") }.mapValues { it.value.toString() },
             creationModels = prefs.getStringSet("creationModels", null).orEmpty().toSet(),
             clientBackups = readBackupsLocked(providers),
             clientAssignments = validAssignments

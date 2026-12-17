@@ -23,6 +23,14 @@ internal enum class Role(val title: String, val section: String, val task: TaskT
     LISTEN("Audio understanding", "Audio", TaskType.AUDIO_UNDERSTANDING);
 
     val creation get() = this == DRAW || this == FILM
+    val cloudPermissionText get() = if (creation) {
+        "Allow Planner to send prompts to this model for $title. You’ll still confirm each paid job. " +
+        "Remove or change this assignment in Settings → Assigned models to stop access."
+    } else
+        "When you use Planner, this model can receive your requests, recent chat history, relevant attachments " +
+        "and earlier task results for $title without asking again. Provider charges may apply. " +
+        "Remove or change this assignment in Settings → Assigned models to stop access."
+
     val text get() = task in TaskModels.text
     val suggestion get() = when {
         creation -> "Connect Grok and check your account for Grok Imagine ${if (this == DRAW) "Image" else "Video"}."

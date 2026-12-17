@@ -103,9 +103,13 @@ internal fun ChatScreen(
     val colors = chatColors()
     val approval by chat.handoff.collectAsState()
     approval?.let { request ->
-        AlertDialog(
+        if (!request.role.creation) {
+            PlannerPermissionDialog(request.role, request.model,
+                onCancel = { chat.confirmHandoff(request, false) },
+                onAllow = { chat.confirmHandoff(request, true) })
+        } else AlertDialog(
             onDismissRequest = { chat.confirmHandoff(request, false) },
-            title = { Text(if (request.role.creation) request.role.title else "Allow cloud access?") },
+            title = { Text(request.role.title) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(request.model.label, style = MaterialTheme.typography.titleMedium)
@@ -114,7 +118,7 @@ internal fun ChatScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { chat.confirmHandoff(request, true) }) {
-                Text(if (request.role.creation) "Generate" else "Allow this turn")
+                Text("Generate")
             } },
             dismissButton = { TextButton(onClick = { chat.confirmHandoff(request, false) }) { Text("Cancel") } }
         )

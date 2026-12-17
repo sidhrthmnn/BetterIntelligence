@@ -469,8 +469,8 @@ class AiCoreViewModel(application: Application, private val savedState: SavedSta
         selectTab(AppTab.ROLE_PICKER)
     }
 
-    internal fun assign(role: com.betterintelligence.chat.Role, id: String?) {
-        repository.cloudStore.assignRole(role.name, id)
+    internal fun assign(role: com.betterintelligence.chat.Role, id: String?, allowCloud: Boolean = false) {
+        repository.cloudStore.assignRole(role.name, id, allowCloud)
         navigateBack()
     }
 

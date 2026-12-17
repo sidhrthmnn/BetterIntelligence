@@ -46,7 +46,7 @@ Run `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :ap
 The answer menu opens BI's public Google response report form inside the app. Other distributors can configure their own final HTTPS form URL with `-PbiReportFormUrl=<public HTTPS form URL>`. Verify on a clean install that the form opens and can deliver a report without requiring sign-in. BI sends no chat text to the form automatically.
 
 The shared runtime and compiled-cache policy are described in [Adaptive memory](ADAPTIVE_MEMORY.md).
-## Planner in 3.1.18
+## Planner in 3.1.20
 
 Open **Settings → Assigned models** and pick a text model in the top card. Assign specialists as needed. In chat, tap the model name under the input and choose **Planner**. Choosing a local or cloud model there returns to direct chat. The on-device defaults page retains the existing local routing, fallback and processor settings. These preferences and the connected-app API are independent of Planner.
 
@@ -55,5 +55,5 @@ The coordinator can handle text itself or select up to two ordered steps per tur
 - Local choices use installed weights and the existing runtime capability checks. Cloud choices use configured providers and their selected or discovered models. Support checks are conservative for unfamiliar media models. Model access still depends on the account and provider.
 - Image analysis accepts PNG, JPEG or WebP. Audio accepts mono 16-bit 16 kHz PCM WAV of up to 12 seconds. Video understanding uses Gemini and accepts MP4 up to 6 MB.
 - For text-to-image or text-to-video, configure Grok, then tap **Check Grok models** in the relevant card. Only account-listed Imagine models are offered. Results use temporary provider links. Save the result promptly.
-- BI requests per-turn approval before sending data to each cloud model. Generation requires separate confirmation and may incur charges. Stopping a request cannot guarantee cancellation of an already submitted provider job.
-- Removing an API key or changing endpoints invalidates the associated Planner bindings. This feature grants no new cloud or memory permissions to other apps.
+- Choose **Always allow** when assigning a cloud model to a task. BI stores approval locally for that role, provider, endpoint and model. Earlier assignments ask once on first use or when reselected. Cancel leaves the previous assignment unchanged. Changing or removing the assignment revokes approval. Creating an image or video still requires confirmation for each job and may incur charges. Stopping a request cannot guarantee cancellation of an already submitted provider job.
+- Removing or replacing an API key or changing endpoints invalidates the associated Planner bindings. This feature grants no new cloud or memory permissions to other apps.

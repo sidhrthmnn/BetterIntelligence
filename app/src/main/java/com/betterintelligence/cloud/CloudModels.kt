@@ -222,7 +222,8 @@ data class CloudSettingsState(
     val clientBackups: Map<String, ActiveModelSelection.Cloud> = emptyMap(),
     val plannerActive: Boolean = false,
     val plannerAssignments: Map<String, String> = emptyMap(),
-    val creationModels: Set<String> = emptySet()
+    val creationModels: Set<String> = emptySet(),
+    val plannerApprovals: Map<String, String> = emptyMap()
 ) {
     fun providerState(provider: CloudProviderId): CloudProviderState =
         providers[provider] ?: CloudProviderState(provider)
